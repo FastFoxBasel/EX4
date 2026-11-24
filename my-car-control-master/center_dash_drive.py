@@ -89,6 +89,7 @@ class DashDetection(LineDetection):
     mean_confidence: float = 0.0
     owner = "basel"
     sub = "roee"
+    subsub = "roe"
 
 
 class CenterDashDetector(RoboflowLaneDetector):
