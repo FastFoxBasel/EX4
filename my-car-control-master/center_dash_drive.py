@@ -88,6 +88,7 @@ class DashDetection(LineDetection):
     chain: tuple[DashBox, ...] = ()
     mean_confidence: float = 0.0
     owner = "basel"
+    sub = "roee"
 
 
 class CenterDashDetector(RoboflowLaneDetector):
