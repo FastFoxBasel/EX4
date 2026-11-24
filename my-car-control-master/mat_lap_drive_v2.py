@@ -402,7 +402,7 @@ TURN_HINT_WEIGHT = 1.5       # chain score bonus (toward the turn) / penalty (ag
 JOIN_AHEAD = 1.0 * P         # path entirely beyond the lookahead: aim this far past its nearest point
 LINK_MAX_DEG = 45.0           # heading change per period along the chain
 DASH_AXIS_MAX_DEG = 35.0      # dash axis vs. link direction
-ZI GZAG_DEG = 15.0             # left-then-right (or reverse) bigger than this = two lines
+ZIGZAG_DEG = 15.0             # left-then-right (or reverse) bigger than this = two lines
 CHAIN_TURN_MAX_DEG = 135.0    # total bend visible at once (a U-turn is 180 over ~5 P)
 PREV_PATH_GATE = 1.0 * P      # a new chain must start this close to last frame's path
 

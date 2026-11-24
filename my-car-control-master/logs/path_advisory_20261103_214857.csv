@@ -1,0 +1,7 @@
+timestamp,model,frame_sequence,manual_label,advisory_warning,path_score,frame_age_ms,inference_ms
+2026-11-03T21:49:23.224+02:00,depth-anything/Depth-Anything-V2-Small-hf,647,obstacle_in_marked_path,True,0.3833,543.0,289.0
+2026-11-03T21:49:38.076+02:00,depth-anything/Depth-Anything-V2-Small-hf,1016,clear_path,False,0.0000,629.7,342.8
+2026-11-03T21:49:45.425+02:00,depth-anything/Depth-Anything-V2-Small-hf,1199,obstacle_in_marked_path,False,0.0000,676.8,342.2
+2026-11-03T21:49:56.967+02:00,depth-anything/Depth-Anything-V2-Small-hf,1493,obstacle_in_marked_path,False,0.0586,451.3,343.8
+2026-11-03T21:50:15.155+02:00,depth-anything/Depth-Anything-V2-Small-hf,1947,obstacle_in_marked_path,False,0.0000,476.3,374.5
+2026-11-03T21:50:29.645+02:00,depth-anything/Depth-Anything-V2-Small-hf,2305,clear_path,False,0.0000,627.6,362.3

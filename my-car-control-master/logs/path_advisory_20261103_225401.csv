@@ -1,0 +1,1 @@
+timestamp,model,frame_sequence,manual_label,camera_image,depth_image,advisory_warning,path_score,near_pixel_threshold,frame_age_ms,inference_ms
