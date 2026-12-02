@@ -156,6 +156,27 @@ stops the throttle. Straightaway throttle is `0xA4`; throttle values are
 specific to the car and speed is not necessarily proportional to the value.
 Test on the toy track at low speed before running unattended.
 
+### CUDA for the white- and black-dash drivers
+
+`drive_white.py` and `drive_black.py` accept `--device auto|cpu|cuda`.
+The default `auto` uses OpenCV CUDA for per-frame color conversion and blur
+when the installed OpenCV build and an NVIDIA GPU support it; otherwise it
+reports why and uses the existing CPU path. Use `--device cuda` to require CUDA
+and fail clearly if it is unavailable, or `--device cpu` to force CPU processing.
+For example:
+
+```powershell
+python drive_white.py --device cuda
+python drive_black.py --device cuda
+```
+
+Only image preprocessing is moved to the GPU. Connected-component detection,
+dash geometry, path tracking, and steering still run on the CPU, and transferring
+these small frames between CPU and GPU may not improve overall speed. The
+standard `opencv-python` package may not include CUDA support; use an OpenCV
+build compiled with CUDA and check it with
+`python -c "import cv2; print(hasattr(cv2, 'cuda') and cv2.cuda.getCudaEnabledDeviceCount())"`.
+
 ### Roboflow segmentation
 
 `roboflow.py` sends camera frames to the linked Roboflow hosted model, accepts

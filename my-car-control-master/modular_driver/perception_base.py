@@ -12,6 +12,7 @@ import time
 import cv2
 import numpy as np
 
+from . import accel
 from .camera import GroundCamera, PreparedFrame, prepare_frame
 from .config import (
     CHAIN_BEAM,
@@ -161,9 +162,11 @@ class BaseDashFinder:
             self.prev_path = None
         cam = self.cam
 
-        det = self._prepare_detection_image(work)
-        hsv = cv2.cvtColor(det, cv2.COLOR_BGR2HSV)
-        self._hsv_s = cv2.cvtColor(cv2.blur(det, (3, 3)), cv2.COLOR_BGR2HSV)
+        # Preprocessing runs on the GPU in --gpu mode (cv2.UMat), else on the CPU.
+        # Results come back as numpy arrays: the blob code below is CPU-only.
+        det = self._prepare_detection_image(accel.to_device(work))
+        hsv = accel.to_host(cv2.cvtColor(det, cv2.COLOR_BGR2HSV))
+        self._hsv_s = accel.to_host(cv2.cvtColor(cv2.blur(det, (3, 3)), cv2.COLOR_BGR2HSV))
         self._update_road_model(hsv, cam)
         self._update_paint_masks(hsv)
 

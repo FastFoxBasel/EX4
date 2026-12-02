@@ -95,6 +95,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from cuda_image_ops import CudaImageOps
 from beginner_car_control import (
     CENTER,
     RTSP_URL,
@@ -598,7 +599,8 @@ def prepare_frame(frame: np.ndarray) -> PreparedFrame:
 class DashFinder:
     """Frame in, dash chain + pursuit target out."""
 
-    def __init__(self) -> None:
+    def __init__(self, image_ops: CudaImageOps | None = None) -> None:
+        self.image_ops = image_ops if image_ops is not None else CudaImageOps("cpu")
         self.cam: GroundCamera | None = None
         self.horizon = HORIZON_FRACTION
         self.road_v: float | None = None
@@ -651,8 +653,11 @@ class DashFinder:
             self.prev_path = None
         cam = self.cam
 
-        hsv = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)
-        self._hsv_s = cv2.cvtColor(cv2.blur(work, (3, 3)), cv2.COLOR_BGR2HSV)
+        if self.image_ops.device == "cuda":
+            hsv, self._hsv_s = self.image_ops.to_hsv(work)
+        else:
+            hsv = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)
+            self._hsv_s = cv2.cvtColor(cv2.blur(work, (3, 3)), cv2.COLOR_BGR2HSV)
         self._update_road_model(hsv, cam)
         self._update_paint_masks(hsv)
 
@@ -2087,6 +2092,11 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
 # Main
 # =============================================================================
 def run(args: argparse.Namespace) -> None:
+    image_ops = CudaImageOps(getattr(args, "device", "auto"))
+    if image_ops.device == "cuda":
+        print("Image preprocessing: CUDA GPU 0; dash detection and steering remain on CPU.")
+    else:
+        print(f"Image preprocessing: CPU ({image_ops.reason}).")
     offline = args.video is not None
     source = args.video if offline else RTSP_URL
     camera = LatestFrame(source, prepare=prepare_frame) if not offline else None
@@ -2106,7 +2116,7 @@ def run(args: argparse.Namespace) -> None:
         car.stop_and_center()
     sender = SafeSender(car)
 
-    finder = DashFinder()
+    finder = DashFinder(image_ops)
     finder.line_mode = args.line
     controller = LapController()
     controller.steady_speed = args.steady_speed or STEADY_SPEED
@@ -2395,6 +2405,8 @@ def latency_test(args: argparse.Namespace) -> None:
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Follow the toy-mat centre dashes.")
+    p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto",
+                   help="image preprocessing device (default: use CUDA when available, otherwise CPU)")
     p.add_argument("--video", help="run on a recorded video instead of the car (never sends commands)")
     p.add_argument("--out", help="write the annotated view to this mp4")
     p.add_argument("--log", help="write a per-frame CSV log here (live runs log to ./logs by default)")

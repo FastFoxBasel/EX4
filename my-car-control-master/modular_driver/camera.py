@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from . import accel
 from .config import (
     CROP_MARGIN_PX,
     CROP_TOP_FRACTION,
@@ -87,11 +88,11 @@ def prepare_frame(frame: np.ndarray) -> PreparedFrame:
     scale = WORK_WIDTH / float(w0)
     top = int(round(h0 * crop_top_fraction(w0, h0)))
     work = cv2.resize(
-        frame[top:],
+        accel.to_device(frame[top:]),   # GPU (OpenCL) in --gpu mode, else plain numpy
         (WORK_WIDTH, int(round((h0 - top) * scale))),
         interpolation=cv2.INTER_AREA,
     )
-    return PreparedFrame(work, h0 * scale, top * scale)
+    return PreparedFrame(accel.to_host(work), h0 * scale, top * scale)
 
 
 class LatestFrame:
