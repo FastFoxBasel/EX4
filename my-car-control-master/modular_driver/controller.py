@@ -1,0 +1,585 @@
+"""Shared driving controller: vision Perception -> steering & throttle Command.
+
+Handles normal path tracking (TRACK), sideways-dash corner recovery (RECOVER),
+single-dash re-acquisition (SEEK), coasting/searching (COAST, SEARCH, LOST),
+turn commitment, and automatic three-point backup manoeuvres (BACKUP).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from .config import (
+    BACKUP_AFTER_SECONDS,
+    BACKUP_COOLDOWN_SECONDS,
+    BACKUP_DOUBLE_TAP,
+    BACKUP_ENABLED,
+    BACKUP_MAX_REPEATS,
+    BACKUP_REVERSE_SECONDS,
+    BACKUP_SETTLE_SECONDS,
+    BACKUP_SPEED_LEVEL,
+    BACKUP_SPEED_STEP,
+    BACKUP_STOP_SECONDS,
+    BEND_FALL,
+    BEND_FULL_CURVATURE,
+    BEND_FULL_TURN_DEG,
+    BEND_RISE,
+    CENTER,
+    COAST_SECONDS,
+    COMMIT_AFTER_SECONDS,
+    COMMIT_COUNTER_CURV,
+    COMMIT_COUNTER_CURV_DASH,
+    COMMIT_MAX_SECONDS,
+    COMMIT_MIN,
+    COMMIT_RELEASE_FRAMES,
+    DEFAULT_SPEED_SHIFT,
+    DEFAULT_TRIM,
+    GAIN_MAX,
+    GAIN_STRAIGHT_FACTOR,
+    GAIN_TURN_FACTOR,
+    LEAD_MIN_DASH,
+    LEAD_TOLERANCE,
+    P,
+    RECOVER_CORRIDOR,
+    RECOVER_DEADBAND,
+    RECOVER_LOCK_FRACTION,
+    RECOVER_RANGE,
+    RECOVER_SIDEWAYS_DEG,
+    SEARCH_SECONDS,
+    SHORT_CHAIN,
+    SPEED_FAST_CURVATURE,
+    SPEED_SLOW_CURVATURE,
+    STEADY_SPEED,
+    STEER_GAIN,
+    STEER_LOCK_TICKS,
+    STEER_OVERRIDE,
+    STEER_OVERRIDE_TICKS,
+    STEER_SLEW_PER_FRAME,
+    STEER_SMOOTHING,
+    THROTTLE_RAMP_PER_FRAME,
+    THROTTLE_STOP,
+    THROTTLE_STRAIGHT,
+    TIGHT_BEND,
+    TIGHT_MIN_CURV,
+    TURN_BOOST,
+    TURN_MEMORY_MIN,
+    TURN_MEMORY_RATE,
+    TURN_SPEED_FRACTION,
+    TURN_TRIM_FULL,
+    TURN_TRIM_MIN,
+    TURN_TRIM_TICKS,
+)
+from .models import Command, Dash, Perception
+from beginner_car_control import clamp
+
+
+class LapController:
+    """State-machine steering and throttle controller shared by both mat variants."""
+
+    def __init__(self) -> None:
+        self.armed = False
+        self.gain = STEER_GAIN
+        self.manual_trim = DEFAULT_TRIM
+        self.speed_shift = DEFAULT_SPEED_SHIFT
+        self.steady_speed = STEADY_SPEED
+        self.turn_boost = float(TURN_BOOST)
+        self._joining = False
+        self.backup_enabled = BACKUP_ENABLED
+        self.backup_speed = BACKUP_SPEED_LEVEL
+        self._backup: dict | None = None
+        self._backup_count = 0
+        self._backup_end = -1e9
+        self._lock_since: float | None = None
+        self._lock_dir = 0.0
+        self._search_since: float | None = None
+        self._aim_bearing = 0.0
+        self._steer = 0.0
+        self._bend = 0.0
+        self.gain_factor = GAIN_STRAIGHT_FACTOR
+        self.tight = False
+        self._throttle = float(THROTTLE_STOP)
+        self._last_seen = -1e9
+        self._last_target_side = 0.0
+        self._turn_memory = 0.0
+        self._commit_dir = 0.0
+        self._commit_since = 0.0
+        self._commit_ok = 0
+        self._lost_since: float | None = None
+        self._memory_at_loss = 0.0
+        self._last_bearing = 0.0
+        self._armed_at = 0.0
+        self.steer_override = STEER_OVERRIDE
+        self.turn_trim = 0.0
+
+    # ------------------------------------------------------------ steering
+    def _lock(self) -> float:
+        return float(STEER_OVERRIDE_TICKS if self.steer_override else STEER_LOCK_TICKS)
+
+    @property
+    def left_range(self) -> float:
+        return min(self._lock(), float(CENTER + self.manual_trim))
+
+    @property
+    def right_range(self) -> float:
+        return min(self._lock(), float(0xFF - (CENTER + self.manual_trim)))
+
+    def steer_byte(self) -> int:
+        """Steering byte for the current filtered steering, trim included."""
+        straight = CENTER + self.manual_trim
+        frac = abs(self._steer) / float(STEER_LOCK_TICKS)
+        if self.gain >= GAIN_MAX - 1e-6 and frac >= TURN_TRIM_MIN:
+            mag = min(1.0, (frac - TURN_TRIM_MIN) / max(TURN_TRIM_FULL - TURN_TRIM_MIN, 1e-6))
+            self.turn_trim = math.copysign(TURN_TRIM_TICKS * mag, self._steer)
+        else:
+            self.turn_trim = 0.0
+        self._steer = float(np.clip(self._steer, -self.left_range, self.right_range))
+        value = int(round(straight + self._steer + self.turn_trim))
+        value = clamp(value, int(straight - self.left_range), int(straight + self.right_range))
+        return clamp(value, 0x00, 0xFF)
+
+    # -------------------------------------------------------------- arming
+    def arm(self, now: float) -> None:
+        self.armed = True
+        self._steer = 0.0
+        self._bend = 0.0
+        self._turn_memory = 0.0
+        self._commit_dir = 0.0
+        self._commit_ok = 0
+        self._lost_since = None
+        self._throttle = float(THROTTLE_STOP)
+        self._last_seen = -1e9
+        self._armed_at = now
+        self._backup = None
+        self._backup_count = 0
+        self._backup_end = -1e9
+        self._search_since = None
+
+    def disarm(self) -> None:
+        self.armed = False
+        self._steer = 0.0
+        self._throttle = float(THROTTLE_STOP)
+        self._backup = None
+
+    # -------------------------------------------------------------- update
+    def update(self, perc: Perception | None, now: float) -> Command:
+        if not self.armed or perc is None:
+            self._backup = None
+            return self._decide(perc, now)
+        if self._backup is not None:
+            return self._backup_step(perc, now)
+        cmd = self._decide(perc, now)
+        if self.backup_enabled and self._should_back_up(cmd, now):
+            return self._start_backup(perc, now)
+        return cmd
+
+    # ------------------------------------------------------------ back up
+    def _should_back_up(self, cmd: Command, now: float) -> bool:
+        """Back up only when the path it was turning on is completely out of view."""
+        if cmd.state != "SEARCH":
+            self._search_since = None
+            if cmd.state == "TRACK":
+                self._backup_count = 0
+            return False
+        if self._search_since is None:
+            self._search_since = now
+            return False
+        direction = self._turn_direction()
+        if (
+            now - self._search_since < BACKUP_AFTER_SECONDS
+            or now - self._backup_end < BACKUP_COOLDOWN_SECONDS
+            or self._backup_count >= BACKUP_MAX_REPEATS
+            or direction == 0.0
+        ):
+            return False
+        self._lock_dir = direction
+        return True
+
+    def reverse_throttle(self) -> int:
+        """Reverse throttle byte for the current speed level."""
+        return THROTTLE_STOP - BACKUP_SPEED_STEP * self.backup_speed
+
+    def _start_backup(self, perc: Perception, now: float) -> Command:
+        direction = self._lock_dir
+        phases = [("stop", BACKUP_STOP_SECONDS, THROTTLE_STOP, -direction)]
+        if BACKUP_DOUBLE_TAP:
+            phases += [
+                ("brake", 0.12, self.reverse_throttle(), -direction),
+                ("neutral", 0.12, THROTTLE_STOP, -direction),
+            ]
+        phases += [
+            ("reverse", BACKUP_REVERSE_SECONDS, self.reverse_throttle(), -direction),
+            ("settle", BACKUP_SETTLE_SECONDS, THROTTLE_STOP, direction),
+        ]
+        self._backup_count += 1
+        self._backup = {"dir": direction, "start": now, "phases": phases}
+        return self._backup_step(perc, now)
+
+    def _backup_step(self, perc: Perception, now: float) -> Command:
+        bk = self._backup
+        t = now - bk["start"]
+        for name, duration, throttle, side in bk["phases"]:
+            if t < duration:
+                want = self.right_range if side > 0 else -self.left_range
+                self._steer += float(np.clip(want - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
+                self._throttle = float(THROTTLE_STOP)
+                turn = "right" if bk["dir"] > 0 else "left"
+                return Command(
+                    self.steer_byte(),
+                    int(throttle),
+                    "BACKUP",
+                    f"{name}: three-point turn to finish the {turn} turn (#{self._backup_count})",
+                )
+            t -= duration
+        direction = bk["dir"]
+        self._backup = None
+        self._backup_end = now
+        self._search_since = None
+        self._commit_dir, self._commit_since = direction, now
+        self._turn_memory = direction
+        self._last_target_side = direction
+        self._last_seen = now
+        self._throttle = float(THROTTLE_STOP)
+        return self._decide(perc, now)
+
+    # ------------------------------------------------------------ decision
+    def _decide(self, perc: Perception | None, now: float) -> Command:
+        if not self.armed:
+            return Command(CENTER, THROTTLE_STOP, "DISARMED", "press A to arm")
+        if perc is None:
+            self._steer *= 0.5
+            self._throttle = float(THROTTLE_STOP)
+            return Command(CENTER, THROTTLE_STOP, "NO FRAME", "camera stalled - stopped")
+
+        if (
+            perc.n_chain >= 2
+            and perc.target is not None
+            and self._allowed(perc.curvature, now, lead=perc.lead, blocked=perc.path_blocked)
+            and self._short_chain_ok(perc)
+            and not self._switch_blocked(perc)
+        ):
+            self._lost_since = None
+            d = self._commit_dir if now - self._commit_since <= COMMIT_MAX_SECONDS else 0.0
+            self._joining = (
+                bool(d)
+                and perc.curvature * d < -COMMIT_COUNTER_CURV
+                and perc.lead * d >= -LEAD_TOLERANCE
+            )
+            if self._commit_dir and not self._joining:
+                self._commit_ok += 1
+                if self._commit_ok >= COMMIT_RELEASE_FRAMES:
+                    self._commit_dir = 0.0
+            return self._track(perc, now)
+
+        self._commit_ok = 0
+        if self._lost_since is None:
+            self._lost_since = now
+            self._memory_at_loss = self._turn_memory
+        if (
+            not self._commit_dir
+            and now - self._lost_since >= COMMIT_AFTER_SECONDS
+            and abs(self._memory_at_loss) >= COMMIT_MIN
+        ):
+            self._commit_dir = math.copysign(1.0, self._memory_at_loss)
+            self._commit_since = now
+        recover = self._recover(perc, now)
+        if recover is not None:
+            return recover
+        seek = self._seek(perc, now)
+        if seek is not None:
+            return seek
+        return self._lost(now)
+
+    def turn_hint(self, now: float) -> float:
+        """+1 / -1 while the car is clearly turning right / left, else 0."""
+        if self._commit_dir and now - self._commit_since <= COMMIT_MAX_SECONDS:
+            return self._commit_dir
+        if abs(self._turn_memory) >= COMMIT_MIN:
+            return math.copysign(1.0, self._turn_memory)
+        return 0.0
+
+    def _switch_blocked(self, perc: Perception) -> bool:
+        if not perc.path_blocked or abs(self._turn_memory) < TURN_MEMORY_MIN:
+            return False
+        return perc.curvature * math.copysign(1.0, self._turn_memory) < -COMMIT_COUNTER_CURV
+
+    def _short_chain_ok(self, perc: Perception) -> bool:
+        if perc.n_chain > SHORT_CHAIN or abs(self._turn_memory) < COMMIT_MIN:
+            return True
+        direction = math.copysign(1.0, self._turn_memory)
+        if perc.lead * direction >= -LEAD_TOLERANCE and not perc.path_blocked:
+            return True
+        return perc.curvature * direction >= -COMMIT_COUNTER_CURV_DASH
+
+    def _allowed(
+        self,
+        curvature: float,
+        now: float,
+        direction: float | None = None,
+        limit: float = COMMIT_COUNTER_CURV,
+        lead: float | None = None,
+        blocked: bool = False,
+    ) -> bool:
+        if direction is None:
+            if not self._commit_dir or now - self._commit_since > COMMIT_MAX_SECONDS:
+                return True
+            direction = self._commit_dir
+        if not direction:
+            return True
+        if curvature * direction >= -limit:
+            return True
+        return lead is not None and lead * direction >= -LEAD_TOLERANCE and not blocked
+
+    def _seek_direction(self, now: float) -> float:
+        if self._commit_dir and now - self._commit_since <= COMMIT_MAX_SECONDS:
+            return self._commit_dir
+        if (
+            self._lost_since is not None
+            and now - self._lost_since < COMMIT_AFTER_SECONDS
+            and abs(self._memory_at_loss) >= COMMIT_MIN
+        ):
+            return math.copysign(1.0, self._memory_at_loss)
+        return 0.0
+
+    def _commit_note(self) -> str:
+        if not self._commit_dir:
+            return ""
+        return f"  [finishing {'right' if self._commit_dir > 0 else 'left'} turn]"
+
+    # -------------------------------------------------------------- states
+    def _seek(self, perc: Perception, now: float) -> Command | None:
+        """The line is lost but a dash is visible: steer toward it until more appear."""
+        def curv(q: Dash) -> float:
+            return 2.0 * q.X / max(q.X * q.X + q.Z * q.Z, (0.5 * P) ** 2)
+
+        direction = self._seek_direction(now)
+        options = [
+            q
+            for q in (perc.chain if perc.n_chain == 1 else perc.dashes)
+            if q.reachable
+            and (
+                self._allowed(curv(q), now, direction, COMMIT_COUNTER_CURV_DASH)
+                or (q.oriented and direction and q.ux * direction >= LEAD_MIN_DASH)
+            )
+        ]
+        if not options:
+            return None
+        d = min(options, key=lambda q: math.hypot(q.X, q.Z))
+        self._aim_bearing = math.atan2(d.X, max(d.Z, 0.1))
+        curvature = curv(d)
+        if direction != 0.0:
+            lock = self.right_range if direction > 0 else -self.left_range
+            self._steer = float(lock)
+        else:
+            desired = float(np.clip(self.gain * GAIN_TURN_FACTOR * curvature, -self.left_range, self.right_range))
+            target_steer = self._steer + STEER_SMOOTHING * (desired - self._steer)
+            self._steer += float(np.clip(target_steer - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
+        turn_creep = THROTTLE_STOP + ((THROTTLE_STRAIGHT - THROTTLE_STOP) + self.speed_shift) * self._turn_fraction()
+        creep = max(turn_creep, THROTTLE_STOP + 6) + self._turn_boost()
+        if creep > self._throttle:
+            self._throttle = min(creep, self._throttle + THROTTLE_RAMP_PER_FRAME)
+        else:
+            self._throttle = creep
+        self._last_seen = now
+        if abs(d.X) > 0.2 * P:
+            self._last_target_side = math.copysign(1.0, d.X)
+        frac = self._steer / float(self.right_range if self._steer > 0 else self.left_range)
+        self._turn_memory += TURN_MEMORY_RATE * (frac - self._turn_memory)
+        side = "right" if d.X > 0.2 * P else "left" if d.X < -0.2 * P else "ahead"
+        return Command(
+            self.steer_byte(),
+            clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
+            "SEEK",
+            f"line lost - going to the dash {side} ({math.hypot(d.X, d.Z) / P:.1f}P away)" + self._commit_note(),
+        )
+
+    def _turn_direction(self) -> float:
+        """+1 / -1 if the car was clearly turning right / left, else 0."""
+        if self._commit_dir:
+            return self._commit_dir
+        if abs(self._turn_memory) >= TURN_MEMORY_MIN:
+            return math.copysign(1.0, self._turn_memory)
+        return 0.0
+
+    @staticmethod
+    def _sideways(near: list[Dash]) -> bool:
+        """Do these dashes lie across the car's path?"""
+        lim = math.sin(math.radians(RECOVER_SIDEWAYS_DEG))
+        if len(near) == 2:
+            vx, vz = near[1].X - near[0].X, near[1].Z - near[0].Z
+            length = math.hypot(vx, vz)
+            if length > 1e-6 and abs(vx) / length >= lim:
+                return True
+        return any(d.oriented and abs(d.ux) >= lim for d in near)
+
+    def _recover(self, perc: Perception, now: float) -> Command | None:
+        """Full lock when only 1-2 sideways dashes remain at the bottom of the picture."""
+        if perc.n_chain:
+            if perc.n_chain > 2 or any(d.Z > RECOVER_RANGE for d in perc.chain):
+                return None
+            near = list(perc.chain)
+        else:
+            near = [d for d in perc.dashes if d.Z <= RECOVER_RANGE]
+            if not 1 <= len(near) <= 2:
+                return None
+        near_x = float(np.mean([d.X for d in near]))
+        near_z = max(d.Z for d in near)
+        for d in perc.dashes:
+            if d.Z > RECOVER_RANGE and abs(d.X - near_x) <= RECOVER_CORRIDOR and d.Z - near_z <= 3.0 * P:
+                return None
+        if self._sideways(near):
+            direction = self._turn_direction()
+            why = "sideways dashes, keep turning"
+            if direction == 0.0:
+                mean_x = float(np.mean([d.X for d in near]))
+                if abs(mean_x) >= RECOVER_DEADBAND:
+                    direction, why = math.copysign(1.0, mean_x), "sideways dashes on that side"
+                else:
+                    direction, why = self._last_target_side, "sideways dashes, last side seen"
+        else:
+            return None
+        if direction == 0.0:
+            return None
+
+        lock = self.right_range if direction > 0 else -self.left_range
+        want = RECOVER_LOCK_FRACTION * lock
+        self._steer = float(want)
+        turn_creep = THROTTLE_STOP + ((THROTTLE_STRAIGHT - THROTTLE_STOP) + self.speed_shift) * self._turn_fraction()
+        creep = max(turn_creep, THROTTLE_STOP + 6) + self._turn_boost()
+        if creep > self._throttle:
+            self._throttle = min(creep, self._throttle + THROTTLE_RAMP_PER_FRAME)
+        else:
+            self._throttle = creep
+        self._last_seen = now
+        self._last_target_side = direction
+        self._turn_memory = direction
+        n = len(near)
+        return Command(
+            self.steer_byte(),
+            clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
+            "RECOVER",
+            f"full {'right' if direction > 0 else 'left'}: {why} ({n} near dash{'es' if n != 1 else ''})"
+            + self._commit_note(),
+        )
+
+    def _turn_fraction(self) -> float:
+        return 1.0 if self.steady_speed else TURN_SPEED_FRACTION
+
+    def _turn_boost(self) -> float:
+        rng = self.right_range if self._steer > 0 else self.left_range
+        return self.turn_boost * min(1.0, abs(self._steer) / float(rng or 1))
+
+    def _speed(self, perc: Perception) -> float:
+        """0 = curve speed, 1 = straight speed."""
+        k = abs(perc.curvature)
+        s = (SPEED_SLOW_CURVATURE - k) / max(SPEED_SLOW_CURVATURE - SPEED_FAST_CURVATURE, 1e-6)
+        s = float(np.clip(s, 0.0, 1.0))
+        if abs(perc.turn_ahead) > math.radians(35):
+            s = min(s, 0.0)
+        elif abs(perc.turn_ahead) > math.radians(20):
+            s = min(s, 0.4)
+        if perc.n_chain < 2:
+            s = min(s, 0.0)
+        elif perc.n_chain == 2:
+            s = min(s, 0.5)
+        if perc.contrast < 1.9:
+            s = min(s, 0.5)
+        return s
+
+    def _track(self, perc: Perception, now: float) -> Command:
+        tx, tz = perc.target
+        self._last_seen = now
+        self._last_bearing = math.atan2(tx, max(tz, 0.1))
+        self._aim_bearing = self._last_bearing
+        if abs(self._last_bearing) > math.radians(12):
+            self._last_target_side = math.copysign(1.0, self._last_bearing)
+
+        bend_turn = abs(perc.turn_ahead) / math.radians(BEND_FULL_TURN_DEG)
+        bend_curv = abs(perc.curvature) / BEND_FULL_CURVATURE
+        bend = float(np.clip(max(bend_turn, bend_curv), 0.0, 1.0))
+        rate = BEND_RISE if bend > self._bend else BEND_FALL
+        self._bend += rate * (bend - self._bend)
+        self.gain_factor = GAIN_STRAIGHT_FACTOR + self._bend * (GAIN_TURN_FACTOR - GAIN_STRAIGHT_FACTOR)
+
+        desired = self.gain * self.gain_factor * perc.curvature
+        same_way = perc.turn_ahead == 0.0 or perc.turn_ahead * perc.curvature > 0
+        self.tight = self._bend >= TIGHT_BEND and abs(perc.curvature) >= TIGHT_MIN_CURV and same_way
+        if self.tight:
+            desired = self.right_range if perc.curvature > 0 else -self.left_range
+        desired = float(np.clip(desired, -self.left_range, self.right_range))
+        target_steer = self._steer + STEER_SMOOTHING * (desired - self._steer)
+        step = float(np.clip(target_steer - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
+        self._steer += step
+
+        frac = self._steer / float(self.right_range if self._steer > 0 else self.left_range)
+        if abs(frac) >= COMMIT_MIN or abs(perc.lead) < 0.3:
+            sample = frac
+        else:
+            sample = float(np.clip(perc.lead, -1.0, 1.0))
+        if not self._joining:
+            self._turn_memory += TURN_MEMORY_RATE * (sample - self._turn_memory)
+
+        s = self._speed(perc)
+        straight_drive = (THROTTLE_STRAIGHT - THROTTLE_STOP) + self.speed_shift
+        frac = self._turn_fraction()
+        turn_speed_factor = frac + (1.0 - frac) * s
+        want = THROTTLE_STOP + straight_drive * turn_speed_factor
+        want = max(want, THROTTLE_STOP + 6) + self._turn_boost()
+        if want > self._throttle:
+            self._throttle = min(want, self._throttle + THROTTLE_RAMP_PER_FRAME)
+        else:
+            self._throttle = want
+        steering = self.steer_byte()
+        throttle = clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF)
+        return Command(
+            steering,
+            throttle,
+            "TRACK",
+            f"{perc.n_chain} dash{'es' if perc.n_chain != 1 else ''}  "
+            f"curv {perc.curvature:+.2f}  gain x{self.gain_factor:.2f}{' TIGHT' if self.tight else ''}  "
+            f"line {perc.hug_phase or '-'} {'L' if perc.hug_offset < 0 else 'R'}{abs(perc.hug_offset) / P:.1f}P  "
+            f"speed {s:.2f}",
+        )
+
+    def _lost(self, now: float) -> Command:
+        lost_for = now - self._last_seen
+        turn_dir = self._turn_direction()
+        if turn_dir != 0.0:
+            self._last_target_side = turn_dir
+
+        turn_creep = THROTTLE_STOP + ((THROTTLE_STRAIGHT - THROTTLE_STOP) + self.speed_shift) * self._turn_fraction()
+        creep = max(turn_creep, THROTTLE_STOP + 6) + self._turn_boost()
+
+        if self._last_target_side != 0.0:
+            lock = self.right_range if self._last_target_side > 0 else -self.left_range
+            self._steer = float(lock)
+            self._throttle = min(self._throttle, creep)
+            side = "right" if self._last_target_side > 0 else "left"
+            return Command(
+                self.steer_byte(),
+                clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
+                "SEARCH",
+                f"full lock {side}: turning as hard as possible to re-find path ({lost_for:.1f}s)" + self._commit_note(),
+            )
+
+        if lost_for <= COAST_SECONDS:
+            self._throttle = min(self._throttle, creep)
+            return Command(
+                self.steer_byte(),
+                clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
+                "COAST",
+                f"line lost {lost_for:.2f}s",
+            )
+        if lost_for <= SEARCH_SECONDS:
+            want = self._steer
+            self._steer += float(np.clip(want - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
+            self._throttle = min(self._throttle, creep)
+            return Command(
+                self.steer_byte(),
+                clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
+                "SEARCH",
+                f"turning straight until a path is found ({lost_for:.1f}s)" + self._commit_note(),
+            )
+        self._steer = 0.0
+        self._throttle = float(THROTTLE_STOP)
+        return Command(CENTER, THROTTLE_STOP, "LOST", "line lost - stopped; will resume if it reappears")

@@ -1,0 +1,368 @@
+"""Shared tuning constants and variant settings for the modular mat lap driver.
+
+Every tunable parameter lives here in one place so both the white-dash and
+black-dash drivers stay consistent and easy to navigate.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+# Ensure the parent workspace root (which holds beginner_car_control.py and
+# minimap.py) is importable whether invoked as `python modular_driver/drive_white.py`
+# or `python -m modular_driver.drive_white`.
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from beginner_car_control import (  # noqa: E402
+    CENTER,
+    RTSP_URL,
+    STEERING_MAX,
+    STEERING_MIN,
+    THROTTLE_FORWARD,
+    THROTTLE_STOP,
+)
+
+# =============================================================================
+# Speed & throttle
+# =============================================================================
+THROTTLE_STRAIGHT = THROTTLE_STOP + 16                  # 0x90: straight road
+THROTTLE_CURVE = THROTTLE_STOP + int(round(16 * 0.6))   # 60% speed in turns
+THROTTLE_CREEP = THROTTLE_CURVE
+THROTTLE_RAMP_PER_FRAME = 2                             # gentle speed-up (slowing is instant)
+TURN_SPEED_FRACTION = 0.8                               # speed in turns vs. straights
+STEADY_SPEED = True                                     # True: ignore TURN_SPEED_FRACTION
+TURN_BOOST = 6                                          # extra throttle at full lock
+TURN_BOOST_LEVELS = (0, 2, 4, 6)
+DEFAULT_SPEED_SHIFT = 10                                # start-up manual speed shift
+
+# =============================================================================
+# Three-point backup manoeuvre
+# =============================================================================
+BACKUP_ENABLED = True
+BACKUP_AFTER_SECONDS = 0.5
+BACKUP_STOP_SECONDS = 0.30
+BACKUP_REVERSE_SECONDS = 0.40
+BACKUP_SETTLE_SECONDS = 0.20
+BACKUP_SPEED_STEP = 12
+BACKUP_SPEED_LEVEL = 3
+BACKUP_SPEED_LEVELS = (1, 2, 3)
+BACKUP_DOUBLE_TAP = False
+BACKUP_COOLDOWN_SECONDS = 1.5
+BACKUP_MAX_REPEATS = 4
+
+# =============================================================================
+# Camera model & mat geometry
+# =============================================================================
+FOCAL_FRACTION = 0.36
+HORIZON_FRACTION = 0.57
+HORIZON_TRACKING = True
+HORIZON_STEP = 0.025
+HORIZON_MIN, HORIZON_MAX = 0.48, 0.68
+
+NOMINAL_PERIOD = 1.8
+DASH_LEN_MAX = 0.75
+DASH_LEN_MIN = 0.20
+DASH_THICK_MAX = 0.30
+ROAD_HALF_WIDTH = 3.3
+P = NOMINAL_PERIOD
+
+# =============================================================================
+# Steering & dynamic gain
+# =============================================================================
+GAIN_MAX = 600.0
+STEER_GAIN = 0.60 * GAIN_MAX
+DEFAULT_TRIM = 0
+STEER_LOCK_TICKS = 96
+STEER_OVERRIDE = False
+STEER_OVERRIDE_TICKS = 1000
+
+TURN_TRIM_TICKS = 16
+TURN_TRIM_MIN = 0.15
+TURN_TRIM_FULL = 0.50
+
+STRAIGHT_TOLERANCE = 0.9 * P
+STRAIGHT_FOLLOW = 0.30
+STEER_SMOOTHING = 0.75
+STEER_SLEW_PER_FRAME = 60
+LOOKAHEAD = 2.0 * P
+
+GAIN_STRAIGHT_FACTOR = 0.40
+GAIN_TURN_FACTOR = 1.40
+BEND_FULL_TURN_DEG = 60.0
+BEND_FULL_CURVATURE = 0.30
+BEND_RISE = 0.50
+BEND_FALL = 0.15
+TIGHT_BEND = 0.85
+TIGHT_MIN_CURV = 0.22
+SPEED_SLOW_CURVATURE = 0.30
+SPEED_FAST_CURVATURE = 0.08
+
+# =============================================================================
+# Racing line through corners
+# =============================================================================
+HUG_OUTSIDE = 0.8 * P
+HUG_INSIDE = 1.3 * P
+HUG_MIN_RADIUS = 1.0 * P
+TURN_IN_DIST = 2.5 * P
+CORNER_LOCAL_DEG = 15.0
+HUG_START_DEG = 8.0
+HUG_FULL_DEG = 35.0
+HUG_ATTACK = 0.25
+HUG_RELEASE = 0.08
+LINE_MODE = "off"
+LINE_MODES = ("off", "inside", "racing")
+
+# =============================================================================
+# Lost-line recovery & turn commitment
+# =============================================================================
+RECOVER_RANGE = 1.6 * P
+RECOVER_DEADBAND = 0.35 * P
+RECOVER_SIDEWAYS_DEG = 65.0
+RECOVER_CORRIDOR = 1.5 * P
+RECOVER_LOCK_FRACTION = 1.0
+TURN_MEMORY_RATE = 0.15
+TURN_MEMORY_MIN = 0.15
+
+COMMIT_MIN = 0.35
+COMMIT_AFTER_SECONDS = 0.20
+COMMIT_COUNTER_CURV = 0.08
+COMMIT_COUNTER_CURV_DASH = 0.02
+LEAD_TOLERANCE = 0.25
+LEAD_MIN_DASH = 0.20
+COMMIT_RELEASE_FRAMES = 6
+COMMIT_MAX_SECONDS = 8.0
+SHORT_CHAIN = 2
+REACH_SKIP = 0.0
+
+COAST_SECONDS = 0.35
+SEARCH_SECONDS = float("inf")
+SEARCH_TURN_FRACTION = 1.00
+FRAME_STALL_SECONDS = 0.50
+COMMAND_STALE_SECONDS = 0.35
+HEARTBEAT_SECONDS = 0.05
+
+# =============================================================================
+# Camera stream & frame preparation
+# =============================================================================
+STREAM_DECODE_THREADS = 1
+STREAM_OPTIONS = (
+    "rtsp_transport;udp"
+    "|fflags;nobuffer"
+    "|max_delay;0"
+    "|reorder_queue_size;0"
+    "|flags;low_delay"
+)
+
+WORK_WIDTH = 424
+CROP_TOP_FRACTION = None
+CROP_MARGIN_PX = 2
+SHOW = 2  # display scale over the work resolution
+
+# =============================================================================
+# Shared dash detection & chaining thresholds
+# =============================================================================
+WHITE_SATURATION_MAX = 95
+MAX_RANGE = 4.5 * P
+SEED_RANGE = 2.6 * P
+SHAPE_RANGE = 2.8 * P
+MIN_CONTRAST = 1.60
+MAX_CHAIN = 8
+CHAIN_BEAM = 3
+CHAIN_BRANCH = 3
+DASH_AREA = (0.47 * P) * (0.12 * P)
+SIZE_MIN_FRACTION = 0.20
+
+ROAD_V_MAX = 1.60
+ROAD_HUE_TOL = 22
+ROAD_SIDE_OFFSET = 0.45 * P
+GAP_SIDE_OFFSET = 0.35 * P
+GAP_REL_MAX = 1.20
+ROAD_OK_FRACTION = 0.65
+
+LINK_TOL = 0.35
+FIRST_LINK_TOL = 0.45
+FIRST_LINK_MAX_DEG = 65.0
+FIRST_LINK_TURN_DEG = 110.0
+TURN_HINT_WEIGHT = 1.5
+JOIN_AHEAD = 1.0 * P
+LINK_MAX_DEG = 45.0
+DASH_AXIS_MAX_DEG = 35.0
+ZIGZAG_DEG = 15.0
+CHAIN_TURN_MAX_DEG = 135.0
+PREV_PATH_GATE = 1.0 * P
+
+# =============================================================================
+# White-dash variant: off-road paint masks (red curb, green grass, mustard sand)
+# =============================================================================
+RED_HUE_LOW = 10
+RED_HUE_HIGH = 168
+RED_SAT_MIN = 100
+RED_VAL_MIN = 70
+RED_MIN_AREA = 30
+GREEN_HUE_LOW, GREEN_HUE_HIGH = 35, 85
+GREEN_SAT_MIN, GREEN_VAL_MIN = 80, 50
+SAND_HUE_LOW, SAND_HUE_HIGH = 11, 34
+SAND_SAT_MIN, SAND_VAL_MIN = 90, 90
+CURB_TOUCH_PX = 2
+WHITE_GAP_ABS_MARGIN = 6.0
+
+# =============================================================================
+# Black-dash variant: additive margins on inverted frames
+# =============================================================================
+DARK_LO_MARGIN = 70
+DARK_HI_MARGIN = 110
+ROAD_V_MARGIN = 60
+GAP_ABS_MARGIN = 14.0
+
+__all__ = [
+    "CENTER",
+    "RTSP_URL",
+    "STEERING_MAX",
+    "STEERING_MIN",
+    "THROTTLE_FORWARD",
+    "THROTTLE_STOP",
+    "THROTTLE_STRAIGHT",
+    "THROTTLE_CURVE",
+    "THROTTLE_CREEP",
+    "THROTTLE_RAMP_PER_FRAME",
+    "TURN_SPEED_FRACTION",
+    "STEADY_SPEED",
+    "TURN_BOOST",
+    "TURN_BOOST_LEVELS",
+    "DEFAULT_SPEED_SHIFT",
+    "BACKUP_ENABLED",
+    "BACKUP_AFTER_SECONDS",
+    "BACKUP_STOP_SECONDS",
+    "BACKUP_REVERSE_SECONDS",
+    "BACKUP_SETTLE_SECONDS",
+    "BACKUP_SPEED_STEP",
+    "BACKUP_SPEED_LEVEL",
+    "BACKUP_SPEED_LEVELS",
+    "BACKUP_DOUBLE_TAP",
+    "BACKUP_COOLDOWN_SECONDS",
+    "BACKUP_MAX_REPEATS",
+    "FOCAL_FRACTION",
+    "HORIZON_FRACTION",
+    "HORIZON_TRACKING",
+    "HORIZON_STEP",
+    "HORIZON_MIN",
+    "HORIZON_MAX",
+    "NOMINAL_PERIOD",
+    "DASH_LEN_MAX",
+    "DASH_LEN_MIN",
+    "DASH_THICK_MAX",
+    "ROAD_HALF_WIDTH",
+    "P",
+    "GAIN_MAX",
+    "STEER_GAIN",
+    "DEFAULT_TRIM",
+    "STEER_LOCK_TICKS",
+    "STEER_OVERRIDE",
+    "STEER_OVERRIDE_TICKS",
+    "TURN_TRIM_TICKS",
+    "TURN_TRIM_MIN",
+    "TURN_TRIM_FULL",
+    "STRAIGHT_TOLERANCE",
+    "STRAIGHT_FOLLOW",
+    "STEER_SMOOTHING",
+    "STEER_SLEW_PER_FRAME",
+    "LOOKAHEAD",
+    "GAIN_STRAIGHT_FACTOR",
+    "GAIN_TURN_FACTOR",
+    "BEND_FULL_TURN_DEG",
+    "BEND_FULL_CURVATURE",
+    "BEND_RISE",
+    "BEND_FALL",
+    "TIGHT_BEND",
+    "TIGHT_MIN_CURV",
+    "SPEED_SLOW_CURVATURE",
+    "SPEED_FAST_CURVATURE",
+    "HUG_OUTSIDE",
+    "HUG_INSIDE",
+    "HUG_MIN_RADIUS",
+    "TURN_IN_DIST",
+    "CORNER_LOCAL_DEG",
+    "HUG_START_DEG",
+    "HUG_FULL_DEG",
+    "HUG_ATTACK",
+    "HUG_RELEASE",
+    "LINE_MODE",
+    "LINE_MODES",
+    "RECOVER_RANGE",
+    "RECOVER_DEADBAND",
+    "RECOVER_SIDEWAYS_DEG",
+    "RECOVER_CORRIDOR",
+    "RECOVER_LOCK_FRACTION",
+    "TURN_MEMORY_RATE",
+    "TURN_MEMORY_MIN",
+    "COMMIT_MIN",
+    "COMMIT_AFTER_SECONDS",
+    "COMMIT_COUNTER_CURV",
+    "COMMIT_COUNTER_CURV_DASH",
+    "LEAD_TOLERANCE",
+    "LEAD_MIN_DASH",
+    "COMMIT_RELEASE_FRAMES",
+    "COMMIT_MAX_SECONDS",
+    "SHORT_CHAIN",
+    "REACH_SKIP",
+    "COAST_SECONDS",
+    "SEARCH_SECONDS",
+    "SEARCH_TURN_FRACTION",
+    "FRAME_STALL_SECONDS",
+    "COMMAND_STALE_SECONDS",
+    "HEARTBEAT_SECONDS",
+    "STREAM_DECODE_THREADS",
+    "STREAM_OPTIONS",
+    "WORK_WIDTH",
+    "CROP_TOP_FRACTION",
+    "CROP_MARGIN_PX",
+    "SHOW",
+    "WHITE_SATURATION_MAX",
+    "MAX_RANGE",
+    "SEED_RANGE",
+    "SHAPE_RANGE",
+    "MIN_CONTRAST",
+    "MAX_CHAIN",
+    "CHAIN_BEAM",
+    "CHAIN_BRANCH",
+    "DASH_AREA",
+    "SIZE_MIN_FRACTION",
+    "ROAD_V_MAX",
+    "ROAD_HUE_TOL",
+    "ROAD_SIDE_OFFSET",
+    "GAP_SIDE_OFFSET",
+    "GAP_REL_MAX",
+    "ROAD_OK_FRACTION",
+    "LINK_TOL",
+    "FIRST_LINK_TOL",
+    "FIRST_LINK_MAX_DEG",
+    "FIRST_LINK_TURN_DEG",
+    "TURN_HINT_WEIGHT",
+    "JOIN_AHEAD",
+    "LINK_MAX_DEG",
+    "DASH_AXIS_MAX_DEG",
+    "ZIGZAG_DEG",
+    "CHAIN_TURN_MAX_DEG",
+    "PREV_PATH_GATE",
+    "RED_HUE_LOW",
+    "RED_HUE_HIGH",
+    "RED_SAT_MIN",
+    "RED_VAL_MIN",
+    "RED_MIN_AREA",
+    "GREEN_HUE_LOW",
+    "GREEN_HUE_HIGH",
+    "GREEN_SAT_MIN",
+    "GREEN_VAL_MIN",
+    "SAND_HUE_LOW",
+    "SAND_HUE_HIGH",
+    "SAND_SAT_MIN",
+    "SAND_VAL_MIN",
+    "CURB_TOUCH_PX",
+    "WHITE_GAP_ABS_MARGIN",
+    "DARK_LO_MARGIN",
+    "DARK_HI_MARGIN",
+    "ROAD_V_MARGIN",
+    "GAP_ABS_MARGIN",
+]

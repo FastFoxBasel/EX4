@@ -1,0 +1,2166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>modular_driver — Complete Call Flow &amp; Architecture Documentation</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+:root {
+  --bg: #0f172a; --surface: #1e293b; --border: #334155;
+  --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+  --warn: #fbbf24; --err: #f87171; --ok: #34d399;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+.container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+h1 { font-size: 2.4rem; margin-bottom: 8px; background: linear-gradient(135deg, var(--accent), #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+h2 { font-size: 1.7rem; margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+h3 { font-size: 1.25rem; margin: 32px 0 12px; color: var(--accent); }
+h4 { font-size: 1.05rem; margin: 20px 0 8px; color: var(--warn); }
+p { margin: 8px 0; color: var(--muted); }
+.subtitle { color: var(--muted); font-size: 1.1rem; margin-bottom: 32px; }
+.mermaid { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin: 20px 0; overflow-x: auto; position: relative; }
+.mermaid.is-enhanced { padding: 0; overflow: hidden; min-height: 260px; }
+.mermaid-viewport { padding: 54px 24px 24px; overflow: hidden; cursor: grab; touch-action: none; min-height: 260px; }
+.mermaid-viewport.is-dragging { cursor: grabbing; }
+.mermaid-viewport svg { max-width: none !important; height: auto; transform-origin: 0 0; transition: transform 120ms ease; }
+.mermaid-toolbar { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px; background: rgba(15,23,42,0.92); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.28); }
+.mermaid-toolbar button, .mermaid-toolbar .zoom-level { height: 28px; min-width: 32px; border: 1px solid var(--border); border-radius: 6px; background: #1e293b; color: var(--text); font: 600 0.78rem system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; }
+.mermaid-toolbar button { cursor: pointer; }
+.mermaid-toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+.mermaid-toolbar .zoom-level { min-width: 52px; color: var(--muted); background: transparent; }
+.call-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.92rem; }
+.call-table th { background: #1a2744; color: var(--accent); text-align: left; padding: 10px 14px; border: 1px solid var(--border); }
+.call-table td { padding: 8px 14px; border: 1px solid var(--border); vertical-align: top; }
+.call-table tr:nth-child(even) { background: rgba(255,255,255,0.02); }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
+.tag-async { background: #7c3aed33; color: #a78bfa; }
+.tag-class { background: #05966933; color: var(--ok); }
+.tag-func { background: #2563eb33; color: var(--accent); }
+.tag-cmd { background: #d9770633; color: var(--warn); }
+.tag-endpoint { background: #dc262633; color: var(--err); }
+.tag-hook { background: #db277733; color: #f472b6; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin: 16px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin: 16px 0; }
+.arrow-chain { font-family: 'Fira Code', monospace; font-size: 0.85rem; color: var(--accent); padding: 10px; background: rgba(56,189,248,0.06); border-radius: 6px; }
+code { font-family: 'Fira Code', 'Cascadia Code', monospace; background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 3px; font-size: 0.88em; }
+ul, ol { margin: 8px 0 8px 24px; color: var(--muted); }
+li { margin: 4px 0; }
+a { color: var(--accent); }
+hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
+.nav { position: sticky; top: 0; background: var(--bg); z-index: 10; padding: 12px 0; border-bottom: 1px solid var(--border); display: flex; gap: 20px; flex-wrap: wrap; font-size: 0.9rem; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+@media (max-width: 768px) { .container { padding: 16px; } h1 { font-size: 1.8rem; } }
+
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>modular_driver — Complete Call Flow &amp; Architecture Documentation</h1>
+<p class="subtitle">Generated from graphify knowledge graph: 215 nodes, 523 edges, 8 communities. Commit: 9bc2f88</p>
+
+<div class="nav">
+    <a href="#overview">Architecture Overview</a>
+    <a href="#analysis-clustering">Analysis &amp; Clustering</a>
+    <a href="#cli-skills">CLI &amp; Skill Installers</a>
+    <a href="#ingest-cache-update">Ingestion &amp; Updates</a>
+    <a href="#camerapy-hardwarepy-controllerpy">Camerapy Hardwarepy Controllerpy</a>
+    <a href="#geometrypy-point-along">Geometrypy Point Along</a>
+    <a href="#drive-modular-driver">Drive Modular Driver</a>
+    <a href="#perception-blackpy-road">Perception Blackpy Road</a>
+</div>
+
+<!-- ====== Architecture Overview ====== -->
+<h2 id="overview">1. Architecture Overview</h2>
+
+<div class="mermaid">
+
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    ANALYSIS_CLUSTERING_C79796DA("Analysis &amp; Clustering<br/><small>41 nodes</small>")
+    class ANALYSIS_CLUSTERING_C79796DA module;
+    CLI_SKILLS_9964CBB8("CLI &amp; Skill Installers<br/><small>52 nodes</small>")
+    class CLI_SKILLS_9964CBB8 module;
+    INGEST_CACHE_UPDATE_FF457338("Ingestion &amp; Updates<br/><small>68 nodes</small>")
+    class INGEST_CACHE_UPDATE_FF457338 module;
+    CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362("Camerapy Hardwarepy Controllerpy<br/><small>24 nodes</small>")
+    class CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362 module;
+    GEOMETRYPY_POINT_ALONG_D54A0079("Geometrypy Point Along<br/><small>12 nodes</small>")
+    class GEOMETRYPY_POINT_ALONG_D54A0079 module;
+    DRIVE_MODULAR_DRIVER_827B82AE("Drive Modular Driver<br/><small>9 nodes</small>")
+    class DRIVE_MODULAR_DRIVER_827B82AE module;
+    PERCEPTION_BLACKPY_ROAD_29FB4771("Perception Blackpy Road<br/><small>9 nodes</small>")
+    class PERCEPTION_BLACKPY_ROAD_29FB4771 module;
+    CLI_SKILLS_9964CBB8 -->|imports x20| INGEST_CACHE_UPDATE_FF457338
+    CLI_SKILLS_9964CBB8 -->|imports x14| CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362
+    CLI_SKILLS_9964CBB8 -->|imports x14| ANALYSIS_CLUSTERING_C79796DA
+    CLI_SKILLS_9964CBB8 -->|imports x9| GEOMETRYPY_POINT_ALONG_D54A0079
+    CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362 -->|calls x9| CLI_SKILLS_9964CBB8
+    INGEST_CACHE_UPDATE_FF457338 -->|calls x5| GEOMETRYPY_POINT_ALONG_D54A0079
+    CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362 -->|calls x5| ANALYSIS_CLUSTERING_C79796DA
+    GEOMETRYPY_POINT_ALONG_D54A0079 -->|calls x5| CLI_SKILLS_9964CBB8
+    CLI_SKILLS_9964CBB8 -->|imports x4| DRIVE_MODULAR_DRIVER_827B82AE
+    INGEST_CACHE_UPDATE_FF457338 -->|calls x3| CLI_SKILLS_9964CBB8
+    ANALYSIS_CLUSTERING_C79796DA -->|method x3| CAMERAPY_HARDWAREPY_CONTROLLERPY_C8B79362
+    ANALYSIS_CLUSTERING_C79796DA -->|uses x3| INGEST_CACHE_UPDATE_FF457338
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h4>Architecture Layers</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>Layer</th><th>Nodes</th><th>Communities</th></tr>
+      <tr><td>Analysis &amp; Clustering</td><td>41</td><td><code>2</code></td></tr><tr><td>CLI &amp; Skill Installers</td><td>52</td><td><code>0</code></td></tr><tr><td>Ingestion &amp; Updates</td><td>68</td><td><code>1, 4</code></td></tr><tr><td>Camerapy Hardwarepy Controllerpy</td><td>24</td><td><code>3</code></td></tr><tr><td>Geometrypy Point Along</td><td>12</td><td><code>5</code></td></tr><tr><td>Drive Modular Driver</td><td>9</td><td><code>6</code></td></tr><tr><td>Perception Blackpy Road</td><td>9</td><td><code>7</code></td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Core Flow</h4>
+    <div class="arrow-chain">Perception Blackpy Road -&gt; Ingestion &amp; Updates -&gt; Geometrypy Point Along -&gt; CLI &amp; Skill Installers -&gt; Camerapy Hardwarepy Controllerpy -&gt; Analysis &amp; Clustering -&gt; Drive Modular Driver</div>
+  </div>
+</div>
+<div class="grid">
+  <div class="card">
+    <h4>Graph Report Highlights</h4>
+    <ul>
+      <li>215 nodes · 523 edges · 8 communities (4 shown, 4 thin omitted)</li>
+      <li>Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 35 edges (avg confidence: 0.89)</li>
+      <li>Token cost: 0 input · 0 output</li>
+      <li>1. `BaseDashFinder` - 38 edges</li>
+      <li>2. `LapController` - 36 edges</li>
+      <li>3. `run()` - 26 edges</li>
+    </ul>
+  </div>
+</div>
+<hr>
+<!-- ====== 2. Analysis & Clustering ====== -->
+<h2 id="analysis-clustering">2. Analysis &amp; Clustering</h2>
+<p>Analysis &amp; Clustering groups implementation around controllerpy, modelspy, speed, throttle, mostly in controller.py, models.py. This section covers 41 nodes and 118 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Analysis &amp; Clustering (41 nodes, 118 edges)
+    controller_lapcontroller_1ca76ce8("LapController<br/><small>controller.py</small>")
+    controller_lapcontroller_decide_a31b48c1("_decide()<br/><small>controller.py</small>")
+    controller_lapcontroller_recover_73265cde("_recover()<br/><small>controller.py</small>")
+    controller_lapcontroller_seek_7207eade("_seek()<br/><small>controller.py</small>")
+    controller_lapcontroller_lost_1248e922("_lost()<br/><small>controller.py</small>")
+    controller_lapcontroller_track_a9afc0d8("_track()<br/><small>controller.py</small>")
+    controller_lapcontroller_lock_c8c6da26("_lock()<br/><small>controller.py</small>")
+    controller_lapcontroller_left_range_cf15f68b("left_range()<br/><small>controller.py</small>")
+    controller_lapcontroller_right_range_67cb7711("right_range()<br/><small>controller.py</small>")
+    controller_lapcontroller_steer_byte_6561510a("steer_byte()<br/><small>controller.py</small>")
+    controller_lapcontroller_update_28ce292d("update()<br/><small>controller.py</small>")
+    controller_lapcontroller_should_back_up_84a7a937("_should_back_up()<br/><small>controller.py</small>")
+    controller_lapcontroller_reverse_throttle_6c564424("reverse_throttle()<br/><small>controller.py</small>")
+    controller_lapcontroller_start_backup_a5390eea("_start_backup()<br/><small>controller.py</small>")
+    controller_lapcontroller_backup_step_e6025511("_backup_step()<br/><small>controller.py</small>")
+    controller_lapcontroller_switch_blocked_071a77fe("_switch_blocked()<br/><small>controller.py</small>")
+    controller_lapcontroller_short_chain_ok_0947d449("_short_chain_ok()<br/><small>controller.py</small>")
+    controller_lapcontroller_allowed_204303eb("_allowed()<br/><small>controller.py</small>")
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_lock_c8c6da26
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_left_range_cf15f68b
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_right_range_67cb7711
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_steer_byte_6561510a
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_update_28ce292d
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_should_back_up_84a7a937
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_reverse_throttle_6c564424
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_start_backup_a5390eea
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_backup_step_e6025511
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_decide_a31b48c1
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_switch_blocked_071a77fe
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_short_chain_ok_0947d449
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_allowed_204303eb
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_seek_7207eade
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_recover_73265cde
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_track_a9afc0d8
+    controller_lapcontroller_1ca76ce8 -->|method| controller_lapcontroller_lost_1248e922
+    controller_lapcontroller_left_range_cf15f68b -->|calls| controller_lapcontroller_lock_c8c6da26
+    controller_lapcontroller_right_range_67cb7711 -->|calls| controller_lapcontroller_lock_c8c6da26
+    controller_lapcontroller_backup_step_e6025511 -->|calls| controller_lapcontroller_steer_byte_6561510a
+    controller_lapcontroller_backup_step_e6025511 -->|calls| controller_lapcontroller_decide_a31b48c1
+    controller_lapcontroller_decide_a31b48c1 -->|calls| controller_lapcontroller_allowed_204303eb
+    controller_lapcontroller_decide_a31b48c1 -->|calls| controller_lapcontroller_short_chain_ok_0947d449
+    controller_lapcontroller_decide_a31b48c1 -->|calls| controller_lapcontroller_switch_blocked_071a77fe
+    %% Omitted for readability: 23 nodes, 15 edges
+    class controller_lapcontroller_1ca76ce8 klass;
+    class controller_lapcontroller_decide_a31b48c1 function;
+    class controller_lapcontroller_recover_73265cde function;
+    class controller_lapcontroller_seek_7207eade function;
+    class controller_lapcontroller_lost_1248e922 function;
+    class controller_lapcontroller_track_a9afc0d8 function;
+    class controller_lapcontroller_lock_c8c6da26 function;
+    class controller_lapcontroller_left_range_cf15f68b function;
+    class controller_lapcontroller_right_range_67cb7711 function;
+    class controller_lapcontroller_steer_byte_6561510a function;
+    class controller_lapcontroller_update_28ce292d function;
+    class controller_lapcontroller_should_back_up_84a7a937 function;
+    class controller_lapcontroller_reverse_throttle_6c564424 function;
+    class controller_lapcontroller_start_backup_a5390eea function;
+    class controller_lapcontroller_backup_step_e6025511 function;
+    class controller_lapcontroller_switch_blocked_071a77fe function;
+    class controller_lapcontroller_short_chain_ok_0947d449 function;
+    class controller_lapcontroller_allowed_204303eb function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_allowed()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br>+28 more</td>
+  <td>LapController node in controller.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>Command</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td><span class="tag tag-cmd">Entry</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br>+8 more</td>
+  <td>No direct outbound edge</td>
+  <td>Command node in models.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>Perception</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>controller.py</code><br><small style="color:var(--muted)">controller.py</small><br>+5 more</td>
+  <td><code>GroundCamera</code><br><small style="color:var(--muted)">camera.py</small><br><code>n_chain()</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td>Perception node in models.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>.left_range()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_lock()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>.left_range() node in controller.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>.right_range()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_lock()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>.right_range() node in controller.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>.n_chain()</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>Perception</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.n_chain() node in models.py.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>._backup_step()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_start_backup()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>update()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>Command</code><br><small style="color:var(--muted)">models.py</small><br><code>steer_byte()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>._backup_step() node in controller.py.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>._decide()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>update()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_allowed()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br>+5 more</td>
+  <td>._decide() node in controller.py.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>._lost()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_commit_note()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_turn_boost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_turn_direction()</code><br><small style="color:var(--muted)">controller.py</small><br>+3 more</td>
+  <td>._lost() node in controller.py.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>._recover()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_commit_note()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_sideways()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_turn_boost()</code><br><small style="color:var(--muted)">controller.py</small><br>+4 more</td>
+  <td>._recover() node in controller.py.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>._seek()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_allowed()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_commit_note()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_seek_direction()</code><br><small style="color:var(--muted)">controller.py</small><br>+4 more</td>
+  <td>._seek() node in controller.py.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>._start_backup()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>update()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br><code>reverse_throttle()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>._start_backup() node in controller.py.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>._track()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_speed()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_turn_boost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_turn_fraction()</code><br><small style="color:var(--muted)">controller.py</small><br>+2 more</td>
+  <td>._track() node in controller.py.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>.update()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_should_back_up()</code><br><small style="color:var(--muted)">controller.py</small><br>+1 more</td>
+  <td>.update() node in controller.py.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>._allowed()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_seek()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._allowed() node in controller.py.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>._commit_note()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_seek()</code><br><small style="color:var(--muted)">controller.py</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>._commit_note() node in controller.py.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>.__init__()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.__init__() node in controller.py.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>._lock()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>left_range()</code><br><small style="color:var(--muted)">controller.py</small><br><code>right_range()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._lock() node in controller.py.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>.reverse_throttle()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_start_backup()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.reverse_throttle() node in controller.py.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>curv()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>curv() node in controller.py.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>._seek_direction()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_seek()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._seek_direction() node in controller.py.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>._short_chain_ok()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._short_chain_ok() node in controller.py.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>._should_back_up()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>update()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><code>_turn_direction()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>._should_back_up() node in controller.py.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>._sideways()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._sideways() node in controller.py.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>._speed()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_track()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._speed() node in controller.py.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>.steer_byte()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_backup_step()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br>+3 more</td>
+  <td>No direct outbound edge</td>
+  <td>.steer_byte() node in controller.py.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>._switch_blocked()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_decide()</code><br><small style="color:var(--muted)">controller.py</small><br><code>LapController</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._switch_blocked() node in controller.py.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>._turn_boost()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_seek()</code><br><small style="color:var(--muted)">controller.py</small><br>+2 more</td>
+  <td>No direct outbound edge</td>
+  <td>._turn_boost() node in controller.py.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>._turn_direction()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_should_back_up()</code><br><small style="color:var(--muted)">controller.py</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>._turn_direction() node in controller.py.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>._turn_fraction()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_lost()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_recover()</code><br><small style="color:var(--muted)">controller.py</small><br><code>_seek()</code><br><small style="color:var(--muted)">controller.py</small><br>+2 more</td>
+  <td>No direct outbound edge</td>
+  <td>._turn_fraction() node in controller.py.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>controller.py</code></td><td>36 nodes</td></tr>
+<tr><td><code>models.py</code></td><td>5 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x45, references x33, method x26, explains x11. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 3. CLI & Skill Installers ====== -->
+<h2 id="cli-skills">3. CLI &amp; Skill Installers</h2>
+<p>CLI &amp; Skill Installers groups implementation around perception, camerapy, displaypy, shared, mostly in camera.py, display.py, runner.py. This section covers 52 nodes and 123 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: CLI &amp; Skill Installers (52 nodes, 123 edges)
+    subgraph cli_skills_camera_py_a961f2fc["camera.py"]
+        camera_prepare_frame_409163b9("prepare_frame()<br/><small>camera.py</small>")
+        camera_crop_top_fraction_e1e9ab79("crop_top_fraction()<br/><small>camera.py</small>")
+        camera_preparedframe_280783d0("PreparedFrame<br/><small>camera.py</small>")
+        camera_251e382f("camera.py")
+    end
+    subgraph cli_skills_External_generated_0c226fa1["External / generated"]
+        argparse_e750ee7c("argparse")
+        cv2_fd3024fc("cv2")
+        numpy_a65e1d38("numpy")
+    end
+    subgraph cli_skills_display_py_6e3031a6["display.py"]
+        display_59b18907("display.py")
+        display_draw_ground_grid_030d5b1c("draw_ground_grid()<br/><small>display.py</small>")
+        display_draw_view_eb97b43f("draw_view()<br/><small>display.py</small>")
+    end
+    subgraph cli_skills_runner_py_9d6a01e9["runner.py"]
+        runner_63a5fd3b("runner.py")
+        runner_parse_args_9c20a1a3("parse_args()<br/><small>runner.py</small>")
+        runner_main_0a668018("main()<br/><small>runner.py</small>")
+    end
+    init_fd62812f("__init__.py")
+    geometry_offset_polyline_2c60220e("offset_polyline()<br/><small>geometry.py</small>")
+    perception_base_215f9a7e("perception_base.py")
+    perception_black_1ab01787("perception_black.py")
+    perception_white_febfa064("perception_white.py")
+    runner_parse_args_9c20a1a3 -->|calls| argparse_e750ee7c
+    camera_prepare_frame_409163b9 -->|calls| camera_crop_top_fraction_e1e9ab79
+    camera_prepare_frame_409163b9 -->|calls| cv2_fd3024fc
+    camera_prepare_frame_409163b9 -->|calls| camera_preparedframe_280783d0
+    camera_crop_top_fraction_e1e9ab79 -->|calls| numpy_a65e1d38
+    display_draw_ground_grid_030d5b1c -->|calls| cv2_fd3024fc
+    display_draw_ground_grid_030d5b1c -->|calls| numpy_a65e1d38
+    display_draw_view_eb97b43f -->|calls| numpy_a65e1d38
+    display_draw_view_eb97b43f -->|calls| cv2_fd3024fc
+    display_draw_view_eb97b43f -->|calls| display_draw_ground_grid_030d5b1c
+    geometry_offset_polyline_2c60220e -->|calls| numpy_a65e1d38
+    runner_main_0a668018 -->|calls| runner_parse_args_9c20a1a3
+    camera_251e382f -->|imports| numpy_a65e1d38
+    camera_251e382f -->|imports| cv2_fd3024fc
+    display_59b18907 -->|imports| cv2_fd3024fc
+    display_59b18907 -->|imports| numpy_a65e1d38
+    display_59b18907 -->|imports| camera_251e382f
+    init_fd62812f -->|imports| camera_prepare_frame_409163b9
+    init_fd62812f -->|imports| camera_preparedframe_280783d0
+    init_fd62812f -->|imports| display_draw_ground_grid_030d5b1c
+    init_fd62812f -->|imports| display_draw_view_eb97b43f
+    init_fd62812f -->|imports| runner_main_0a668018
+    init_fd62812f -->|imports| runner_parse_args_9c20a1a3
+    perception_base_215f9a7e -->|imports| cv2_fd3024fc
+    %% Omitted for readability: 34 nodes, 20 edges
+    class camera_prepare_frame_409163b9 function;
+    class camera_crop_top_fraction_e1e9ab79 function;
+    class camera_preparedframe_280783d0 klass;
+    class camera_251e382f module;
+    class argparse_e750ee7c function;
+    class cv2_fd3024fc function;
+    class numpy_a65e1d38 function;
+    class display_59b18907 module;
+    class display_draw_ground_grid_030d5b1c function;
+    class display_draw_view_eb97b43f function;
+    class runner_63a5fd3b module;
+    class runner_parse_args_9c20a1a3 function;
+    class runner_main_0a668018 function;
+    class init_fd62812f module;
+    class geometry_offset_polyline_2c60220e function;
+    class perception_base_215f9a7e module;
+    class perception_black_1ab01787 module;
+    class perception_white_febfa064 module;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>PreparedFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>PreparedFrame node in camera.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>DriverVariant</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>DriverVariant node in runner.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>create_minimap()</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>create_minimap() node in display.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>parse_args()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>main()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>argparse</code></td>
+  <td>parse_args() node in runner.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>prepare_frame()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small><br>+2 more</td>
+  <td><code>crop_top_fraction()</code><br><small style="color:var(--muted)">camera.py</small><br><code>cv2</code><br><code>PreparedFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>prepare_frame() node in camera.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>crop_top_fraction()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>prepare_frame()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><code>numpy</code></td>
+  <td>crop_top_fraction() node in camera.py.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>draw_ground_grid()</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>draw_view()</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td><code>cv2</code><br><code>GroundCamera</code><br><small style="color:var(--muted)">camera.py</small><br><code>numpy</code><br>+1 more</td>
+  <td>draw_ground_grid() node in display.py.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>draw_view()</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>Command</code><br><small style="color:var(--muted)">models.py</small><br><code>cv2</code><br><code>draw_ground_grid()</code><br><small style="color:var(--muted)">display.py</small><br>+2 more</td>
+  <td>draw_view() node in display.py.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>offset_polyline()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>numpy</code></td>
+  <td>offset_polyline() node in geometry.py.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>main()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small></td>
+  <td><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small><br><code>parse_args()</code><br><small style="color:var(--muted)">runner.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>main() node in runner.py.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>display.py</code><br><small style="color:var(--muted)">display.py</small><br><code>models.py</code><br><small style="color:var(--muted)">models.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small><br>+2 more</td>
+  <td><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>cv2</code><br><code>dataclasses</code><br>+4 more</td>
+  <td>Module file in camera.py.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>ndarray</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ndarray node in project.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>config.py</code><br><small style="color:var(--muted)">config.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>controller.py</code><br><small style="color:var(--muted)">controller.py</small><br><code>display.py</code><br><small style="color:var(--muted)">display.py</small><br>+6 more</td>
+  <td><code>beginner_car_control</code><br><code>os</code><br><code>sys</code></td>
+  <td>Module file in config.py.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>controller.py</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>beginner_car_control</code><br><code>Command</code><br><small style="color:var(--muted)">models.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br>+5 more</td>
+  <td>Module file in controller.py.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>display.py</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>Command</code><br><small style="color:var(--muted)">models.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br>+6 more</td>
+  <td>Module file in display.py.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>ndarray</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ndarray node in project.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>hardware.py</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>beginner_car_control</code><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>threading</code><br>+1 more</td>
+  <td>Module file in hardware.py.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BlackDashFinder</code><br><small style="color:var(--muted)">perception_black.py</small><br><code>Command</code><br><small style="color:var(--muted)">models.py</small><br>+17 more</td>
+  <td>Module file in __init__.py.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>Minimap</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>display.py</code><br><small style="color:var(--muted)">display.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>Minimap node in project.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>models.py</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>controller.py</code><br><small style="color:var(--muted)">controller.py</small><br><code>display.py</code><br><small style="color:var(--muted)">display.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>dataclasses</code><br>+3 more</td>
+  <td>Module file in models.py.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>perception_black.py</code><br><small style="color:var(--muted)">perception_black.py</small><br><code>perception_white.py</code><br><small style="color:var(--muted)">perception_white.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>cv2</code><br>+15 more</td>
+  <td>Module file in perception_base.py.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>perception_black.py</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>cv2</code><br>+2 more</td>
+  <td>Module file in perception_black.py.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>perception_white.py</code><br><small style="color:var(--muted)">perception_white.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br>+4 more</td>
+  <td>Module file in perception_white.py.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>argparse</code><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>beginner_car_control</code><br>+20 more</td>
+  <td>Module file in runner.py.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>Camera projection model, frame cropping/resizing, and low-latency RTSP reader.</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Camera projection model, frame cropping/resizing, and low-latency RTSP reader..</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>Cropped and shrunk frame band handed to the dash detector.</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Cropped and shrunk frame band handed to the dash detector..</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>First image row (fraction of the height) the detector can ever use.</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for First image row (fraction of the height) the detector can ever use..</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>Crop to the usable band and shrink to WORK_WIDTH.</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Crop to the usable band and shrink to WORK_WIDTH..</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>Shared tuning constants and variant settings for the modular mat lap driver.…</code><br><small style="color:var(--muted)">config.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Shared tuning constants and variant settings for the modular mat lap driver.….</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>Shared driving controller: vision Perception -&gt; steering &amp; throttle Command.…</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Shared driving controller: vision Perception -&gt; steering &amp; throttle Command.….</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>camera.py</code></td><td>8 nodes</td></tr>
+<tr><td><code>display.py</code></td><td>8 nodes</td></tr>
+<tr><td><code>runner.py</code></td><td>7 nodes</td></tr>
+<tr><td><code>__init__.py</code></td><td>2 nodes</td></tr>
+<tr><td><code>config.py</code></td><td>2 nodes</td></tr>
+<tr><td><code>controller.py</code></td><td>2 nodes</td></tr>
+<tr><td><code>geometry.py</code></td><td>2 nodes</td></tr>
+<tr><td><code>hardware.py</code></td><td>2 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: imports x35, imports x33, explains x20, calls x12. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 4. Ingestion & Updates ====== -->
+<h2 id="ingest-cache-update">4. Ingestion &amp; Updates</h2>
+<p>Ingestion &amp; Updates groups implementation around perception, basepy, road, paint, mostly in perception_base.py, perception_white.py, camera.py. This section covers 68 nodes and 118 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Ingestion &amp; Updates (68 nodes, 118 edges)
+    subgraph ingest_cache_update_perception_base_py_37bec3b5["perception_base.py"]
+        perception_base_basedashfinder_73e287df("BaseDashFinder<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_find_68d70f38("find()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_candidates_cdef642d("_candidates()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_build_chain_a10596de("_build_chain()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_prepare_detection_39728d2d("_prepare_detection_image()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_update_paint_mask_cbc2ce26("_update_paint_masks()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_touching_paint_63068ee9("_touching_paint()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_candidate_thresho_ba3cdc4b("_candidate_thresholds()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_road_fraction_449e131c("_road_fraction()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_chain_quality_9594f232("_chain_quality()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_set_horizon_16461e15("set_horizon()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_update_road_model_9418437b("_update_road_model()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_sample_f53746cd("_sample()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_sides_are_road_d4591b00("_sides_are_road()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_gap_is_road_223f91c5("_gap_is_road()<br/><small>perception_base.py</small>")
+        perception_base_basedashfinder_reachable_84ebaa17("_reachable()<br/><small>perception_base.py</small>")
+    end
+    camera_groundcamera_1cc4ba94("GroundCamera<br/><small>camera.py</small>")
+    perception_white_whitedashfinder_055cd494("WhiteDashFinder<br/><small>perception_white.py</small>")
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_prepare_detection_39728d2d
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_update_paint_mask_cbc2ce26
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_touching_paint_63068ee9
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_candidate_thresho_ba3cdc4b
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_road_fraction_449e131c
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_chain_quality_9594f232
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_set_horizon_16461e15
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_find_68d70f38
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_update_road_model_9418437b
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_sample_f53746cd
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_sides_are_road_d4591b00
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_gap_is_road_223f91c5
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_candidates_cdef642d
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_reachable_84ebaa17
+    perception_base_basedashfinder_73e287df -->|method| perception_base_basedashfinder_build_chain_a10596de
+    perception_base_basedashfinder_find_68d70f38 -->|calls| camera_groundcamera_1cc4ba94
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_prepare_detection_39728d2d
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_update_road_model_9418437b
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_update_paint_mask_cbc2ce26
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_candidates_cdef642d
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_build_chain_a10596de
+    perception_base_basedashfinder_find_68d70f38 -->|calls| perception_base_basedashfinder_chain_quality_9594f232
+    perception_base_basedashfinder_candidates_cdef642d -->|calls| perception_base_basedashfinder_candidate_thresho_ba3cdc4b
+    perception_base_basedashfinder_candidates_cdef642d -->|calls| perception_base_basedashfinder_touching_paint_63068ee9
+    %% Omitted for readability: 50 nodes, 7 edges
+    class perception_base_basedashfinder_73e287df klass;
+    class perception_base_basedashfinder_find_68d70f38 function;
+    class perception_base_basedashfinder_candidates_cdef642d function;
+    class perception_base_basedashfinder_build_chain_a10596de function;
+    class perception_base_basedashfinder_prepare_detection_39728d2d function;
+    class perception_base_basedashfinder_update_paint_mask_cbc2ce26 function;
+    class perception_base_basedashfinder_touching_paint_63068ee9 function;
+    class perception_base_basedashfinder_candidate_thresho_ba3cdc4b function;
+    class perception_base_basedashfinder_road_fraction_449e131c function;
+    class perception_base_basedashfinder_chain_quality_9594f232 function;
+    class perception_base_basedashfinder_set_horizon_16461e15 function;
+    class perception_base_basedashfinder_update_road_model_9418437b function;
+    class perception_base_basedashfinder_sample_f53746cd function;
+    class perception_base_basedashfinder_sides_are_road_d4591b00 function;
+    class perception_base_basedashfinder_gap_is_road_223f91c5 function;
+    class perception_base_basedashfinder_reachable_84ebaa17 function;
+    class camera_groundcamera_1cc4ba94 klass;
+    class perception_white_whitedashfinder_055cd494 klass;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>Dash</code><br><small style="color:var(--muted)">models.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br>+3 more</td>
+  <td>No direct outbound edge</td>
+  <td>Dash node in models.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>DriverVariant</code><br><small style="color:var(--muted)">runner.py</small><br><code>perception_black.py</code><br><small style="color:var(--muted)">perception_black.py</small><br>+2 more</td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_arc_blocked()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small><br>+26 more</td>
+  <td>BaseDashFinder node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>.find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_chain_quality()</code><br><small style="color:var(--muted)">perception_base.py</small><br>+7 more</td>
+  <td>.find() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>._arc_blocked()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._arc_blocked() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>._build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_grow()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_seed_score()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>dist_to_polyline()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td>._build_chain() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>._candidate_thresholds()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._candidate_thresholds() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>._candidates()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_candidate_thresholds()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_reachable()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_sides_are_road()</code><br><small style="color:var(--muted)">perception_base.py</small><br>+3 more</td>
+  <td>._candidates() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>drop()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>drop() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>._chain_quality()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._chain_quality() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>._corner()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_update_hug()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._corner() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>.estimate_horizon()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.estimate_horizon() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>._extend()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_grow()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._extend() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>._gap_is_road()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_links()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_road_fraction()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_sample()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>._gap_is_road() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>._grow()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_extend()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_links()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>value()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>._grow() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>value()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_grow()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>value() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>.__init__()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.__init__() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>._links()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_grow()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_gap_is_road()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>signed_angle()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td>._links() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>._prepare_detection_image()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._prepare_detection_image() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>._pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_arc_blocked()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_update_hug()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>nearest_arclength()</code><br><small style="color:var(--muted)">geometry.py</small><br>+2 more</td>
+  <td>._pursuit() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>._reachable()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._reachable() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>._road_fraction()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_gap_is_road()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_sides_are_road()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._road_fraction() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>._sample()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_gap_is_road()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_road_fraction()</code><br><small style="color:var(--muted)">perception_black.py</small><br><code>_road_fraction()</code><br><small style="color:var(--muted)">perception_white.py</small><br>+1 more</td>
+  <td>No direct outbound edge</td>
+  <td>._sample() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>._seed_score()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>dist_to_polyline()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td>._seed_score() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>.set_horizon()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.set_horizon() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>25</td>
+  <td><code>._sides_are_road()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_road_fraction()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>._sides_are_road() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>26</td>
+  <td><code>._touching_paint()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_candidates()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._touching_paint() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>27</td>
+  <td><code>._update_hug()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>_corner()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>._update_hug() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>28</td>
+  <td><code>._update_paint_masks()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._update_paint_masks() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>29</td>
+  <td><code>._update_road_model()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_update_road_model()</code><br><small style="color:var(--muted)">perception_white.py</small><br><code>BaseDashFinder</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>find()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._update_road_model() node in perception_base.py.</td>
+</tr>
+<tr>
+  <td>30</td>
+  <td><code>ndarray</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ndarray node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>perception_base.py</code></td><td>47 nodes</td></tr>
+<tr><td><code>perception_white.py</code></td><td>10 nodes</td></tr>
+<tr><td><code>camera.py</code></td><td>7 nodes</td></tr>
+<tr><td><code>models.py</code></td><td>2 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: method x34, calls x28, explains x26, references x24. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 5. Camerapy Hardwarepy Controllerpy ====== -->
+<h2 id="camerapy-hardwarepy-controllerpy">5. Camerapy Hardwarepy Controllerpy</h2>
+<p>Camerapy Hardwarepy Controllerpy groups implementation around camerapy, hardwarepy, controllerpy, runnerpy, mostly in camera.py, hardware.py, controller.py. This section covers 24 nodes and 29 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Camerapy Hardwarepy Controllerpy (24 nodes, 29 edges)
+    subgraph camerapy_hardwarepy_controllerpy_camera_py_dd16416f["camera.py"]
+        camera_latestframe_5ccaccf7("LatestFrame<br/><small>camera.py</small>")
+        camera_latestframe_init_c64a7c47("__init__()<br/><small>camera.py</small>")
+        camera_latestframe_start_efd56c87("start()<br/><small>camera.py</small>")
+        camera_latestframe_loop_18e733d1("_loop()<br/><small>camera.py</small>")
+        camera_latestframe_latest_e0732d99("latest()<br/><small>camera.py</small>")
+        camera_latestframe_release_cfc93957("release()<br/><small>camera.py</small>")
+    end
+    subgraph camerapy_hardwarepy_controllerpy_hardware_py_077d68b7["hardware.py"]
+        hardware_safesender_1b9f3794("SafeSender<br/><small>hardware.py</small>")
+        hardware_safesender_init_08b77add("__init__()<br/><small>hardware.py</small>")
+        hardware_safesender_set_dd98e78f("set()<br/><small>hardware.py</small>")
+        hardware_safesender_loop_988dae8b("_loop()<br/><small>hardware.py</small>")
+        hardware_safesender_close_4c9497b7("close()<br/><small>hardware.py</small>")
+    end
+    subgraph camerapy_hardwarepy_controllerpy_controller_py_a4585e8e["controller.py"]
+        controller_lapcontroller_disarm_2ddfac7f("disarm()<br/><small>controller.py</small>")
+        controller_lapcontroller_turn_hint_2343b1c6("turn_hint()<br/><small>controller.py</small>")
+        controller_lapcontroller_arm_c0b69411("arm()<br/><small>controller.py</small>")
+    end
+    subgraph camerapy_hardwarepy_controllerpy_External_genera_40f23105["External / generated"]
+        csv_6cc98174("csv")
+        carcontroller_f6f72448("CarController")
+    end
+    subgraph camerapy_hardwarepy_controllerpy_runner_py_96e4b04c["runner.py"]
+        runner_run_f1c89ff0("run()<br/><small>runner.py</small>")
+        runner_latency_test_99c65d17("latency_test()<br/><small>runner.py</small>")
+    end
+    camera_latestframe_5ccaccf7 -->|method| camera_latestframe_init_c64a7c47
+    camera_latestframe_5ccaccf7 -->|method| camera_latestframe_start_efd56c87
+    camera_latestframe_5ccaccf7 -->|method| camera_latestframe_loop_18e733d1
+    camera_latestframe_5ccaccf7 -->|method| camera_latestframe_latest_e0732d99
+    camera_latestframe_5ccaccf7 -->|method| camera_latestframe_release_cfc93957
+    hardware_safesender_1b9f3794 -->|method| hardware_safesender_init_08b77add
+    hardware_safesender_1b9f3794 -->|method| hardware_safesender_set_dd98e78f
+    hardware_safesender_1b9f3794 -->|method| hardware_safesender_loop_988dae8b
+    hardware_safesender_1b9f3794 -->|method| hardware_safesender_close_4c9497b7
+    runner_latency_test_99c65d17 -->|calls| camera_latestframe_5ccaccf7
+    runner_run_f1c89ff0 -->|calls| csv_6cc98174
+    runner_run_f1c89ff0 -->|calls| camera_latestframe_5ccaccf7
+    runner_run_f1c89ff0 -->|calls| hardware_safesender_1b9f3794
+    runner_latency_test_99c65d17 -->|calls| camera_latestframe_start_efd56c87
+    runner_latency_test_99c65d17 -->|calls| camera_latestframe_release_cfc93957
+    runner_latency_test_99c65d17 -->|calls| camera_latestframe_latest_e0732d99
+    runner_run_f1c89ff0 -->|calls| hardware_safesender_set_dd98e78f
+    runner_run_f1c89ff0 -->|calls| controller_lapcontroller_disarm_2ddfac7f
+    runner_run_f1c89ff0 -->|calls| controller_lapcontroller_turn_hint_2343b1c6
+    runner_run_f1c89ff0 -->|calls| hardware_safesender_close_4c9497b7
+    runner_run_f1c89ff0 -->|calls| controller_lapcontroller_arm_c0b69411
+    %% Omitted for readability: 6 nodes, 0 edges
+    class camera_latestframe_5ccaccf7 klass;
+    class camera_latestframe_init_c64a7c47 function;
+    class camera_latestframe_start_efd56c87 function;
+    class camera_latestframe_loop_18e733d1 function;
+    class camera_latestframe_latest_e0732d99 function;
+    class camera_latestframe_release_cfc93957 function;
+    class hardware_safesender_1b9f3794 klass;
+    class hardware_safesender_init_08b77add function;
+    class hardware_safesender_set_dd98e78f function;
+    class hardware_safesender_loop_988dae8b function;
+    class hardware_safesender_close_4c9497b7 function;
+    class controller_lapcontroller_disarm_2ddfac7f function;
+    class controller_lapcontroller_turn_hint_2343b1c6 function;
+    class controller_lapcontroller_arm_c0b69411 function;
+    class csv_6cc98174 function;
+    class carcontroller_f6f72448 klass;
+    class runner_run_f1c89ff0 function;
+    class runner_latency_test_99c65d17 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br>+1 more</td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">camera.py</small><br><code>_loop()</code><br><small style="color:var(--muted)">camera.py</small><br><code>latest()</code><br><small style="color:var(--muted)">camera.py</small><br>+2 more</td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>SafeSender</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>__init__()</code><br><small style="color:var(--muted)">hardware.py</small><br><code>_loop()</code><br><small style="color:var(--muted)">hardware.py</small><br><code>close()</code><br><small style="color:var(--muted)">hardware.py</small><br>+1 more</td>
+  <td>SafeSender node in hardware.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>.__init__()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.__init__() node in camera.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>.latest()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small><br><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>._loop()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._loop() node in camera.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>.release()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small><br><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.release() node in camera.py.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>.start()</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small><br><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.start() node in camera.py.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>.arm()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.arm() node in controller.py.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>.disarm()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.disarm() node in controller.py.</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>.turn_hint()</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>LapController</code><br><small style="color:var(--muted)">controller.py</small><br><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.turn_hint() node in controller.py.</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>.close()</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>SafeSender</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.close() node in hardware.py.</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>.__init__()</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>SafeSender</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.__init__() node in hardware.py.</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td><code>._loop()</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>SafeSender</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._loop() node in hardware.py.</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td><code>.set()</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>SafeSender</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>.set() node in hardware.py.</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td><code>latency_test()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>main()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>cv2</code><br><code>latest()</code><br><small style="color:var(--muted)">camera.py</small><br><code>LatestFrame</code><br><small style="color:var(--muted)">camera.py</small><br>+4 more</td>
+  <td>Verifies imports, entry points, or version behavior.</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td><code>run()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small><br><code>main()</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><code>arm()</code><br><small style="color:var(--muted)">controller.py</small><br><code>close()</code><br><small style="color:var(--muted)">hardware.py</small><br><code>create_minimap()</code><br><small style="color:var(--muted)">display.py</small><br>+15 more</td>
+  <td>run() node in runner.py.</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td><code>CarController</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>CarController node in project.</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td><code>Namespace</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Namespace node in project.</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td><code>Background camera thread that always exposes only the freshest decoded frame.</code><br><small style="color:var(--muted)">camera.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Background camera thread that always exposes only the freshest decoded frame..</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td><code>+1 / -1 while the car is clearly turning right / left, else 0.</code><br><small style="color:var(--muted)">controller.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for +1 / -1 while the car is clearly turning right / left, else 0..</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td><code>Sends steering/throttle on a fixed heartbeat and stops the car if updates stall.</code><br><small style="color:var(--muted)">hardware.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Sends steering/throttle on a fixed heartbeat and stops the car if updates stall..</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td><code>Measure end-to-end camera latency with an on-screen clock (never sends car…</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Measure end-to-end camera latency with an on-screen clock (never sends car….</td>
+</tr>
+<tr>
+  <td>23</td>
+  <td><code>Execute the live or offline driving loop for a given `DriverVariant`.</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Execute the live or offline driving loop for a given `DriverVariant`..</td>
+</tr>
+<tr>
+  <td>24</td>
+  <td><code>csv</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>run()</code><br><small style="color:var(--muted)">runner.py</small><br><code>runner.py</code><br><small style="color:var(--muted)">runner.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>csv node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>camera.py</code></td><td>7 nodes</td></tr>
+<tr><td><code>hardware.py</code></td><td>6 nodes</td></tr>
+<tr><td><code>controller.py</code></td><td>4 nodes</td></tr>
+<tr><td><code>runner.py</code></td><td>4 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: calls x12, method x9, explains x5, references x3. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 6. Geometrypy Point Along ====== -->
+<h2 id="geometrypy-point-along">6. Geometrypy Point Along</h2>
+<p>Geometrypy Point Along groups implementation around geometrypy, point, along, poly, mostly in geometry.py. This section covers 12 nodes and 15 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Geometrypy Point Along (12 nodes, 15 edges)
+    subgraph geometrypy_point_along_geometry_py_d50d7261["geometry.py"]
+        geometry_ff63fac4("geometry.py")
+        geometry_dist_to_polyline_27107ad9("dist_to_polyline()<br/><small>geometry.py</small>")
+        geometry_signed_angle_0559e156("signed_angle()<br/><small>geometry.py</small>")
+        geometry_nearest_arclength_b73cd0fb("nearest_arclength()<br/><small>geometry.py</small>")
+        geometry_point_along_4268fc02("point_along()<br/><small>geometry.py</small>")
+        geometry_rationale_10_11618a8b("Angle from direction a to direction b i...<br/><small>geometry.py</small>")
+        geometry_rationale_30_b3164c23("Arc length along poly of the point ne...<br/><small>geometry.py</small>")
+        geometry_rationale_55_67fb1b8b("Minimum Euclidean distance from (px, pz...<br/><small>geometry.py</small>")
+        geometry_rationale_44_592d0c8e("Point at arc length s along poly (c...<br/><small>geometry.py</small>")
+        geometry_rationale_1_a9e3f935("Pure ground-plane geometry helpers used...<br/><small>geometry.py</small>")
+    end
+    subgraph geometrypy_point_along_External_generated_70ee2755["External / generated"]
+        math_7a488390("math")
+        geometry_py_ndarray_69e4bcf1("ndarray")
+    end
+    geometry_dist_to_polyline_27107ad9 -->|calls| math_7a488390
+    geometry_signed_angle_0559e156 -->|calls| math_7a488390
+    geometry_ff63fac4 -->|imports| math_7a488390
+    class geometry_ff63fac4 module;
+    class geometry_dist_to_polyline_27107ad9 function;
+    class geometry_signed_angle_0559e156 function;
+    class geometry_nearest_arclength_b73cd0fb function;
+    class geometry_point_along_4268fc02 function;
+    class geometry_rationale_10_11618a8b concept;
+    class geometry_rationale_30_b3164c23 concept;
+    class geometry_rationale_55_67fb1b8b concept;
+    class geometry_rationale_44_592d0c8e concept;
+    class geometry_rationale_1_a9e3f935 concept;
+    class math_7a488390 function;
+    class geometry_py_ndarray_69e4bcf1 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>dist_to_polyline()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_build_chain()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>_seed_score()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>math</code><br><code>numpy</code></td>
+  <td>dist_to_polyline() node in geometry.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>nearest_arclength()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>numpy</code></td>
+  <td>nearest_arclength() node in geometry.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>point_along()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_pursuit()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>numpy</code></td>
+  <td>point_along() node in geometry.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>signed_angle()</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>_links()</code><br><small style="color:var(--muted)">perception_base.py</small><br><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>math</code></td>
+  <td>signed_angle() node in geometry.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>geometry.py</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td><code>perception_base.py</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td><code>math</code><br><code>numpy</code></td>
+  <td>Module file in geometry.py.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>ndarray</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ndarray node in project.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>Pure ground-plane geometry helpers used by dash chaining and path pursuit.</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Pure ground-plane geometry helpers used by dash chaining and path pursuit..</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>Angle from direction a to direction b in the ground plane (+ = to the right).</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Angle from direction a to direction b in the ground plane (+ = to the right)..</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>Arc length along `poly` of the point nearest the car (the origin).</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Arc length along `poly` of the point nearest the car (the origin)..</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td><code>Point at arc length `s` along `poly` (clamped to its ends).</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Point at arc length `s` along `poly` (clamped to its ends)..</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td><code>Minimum Euclidean distance from (px, pz) to `poly`.</code><br><small style="color:var(--muted)">geometry.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Minimum Euclidean distance from (px, pz) to `poly`..</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td><code>math</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>controller.py</code><br><small style="color:var(--muted)">controller.py</small><br><code>dist_to_polyline()</code><br><small style="color:var(--muted)">geometry.py</small><br><code>geometry.py</code><br><small style="color:var(--muted)">geometry.py</small><br>+4 more</td>
+  <td>No direct outbound edge</td>
+  <td>math node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>geometry.py</code></td><td>10 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: explains x5, contains x4, references x3, calls x2. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 7. Drive Modular Driver ====== -->
+<h2 id="drive-modular-driver">7. Drive Modular Driver</h2>
+<p>Drive Modular Driver groups implementation around drive, modular, driver, blackpy, mostly in drive_black.py, drive_white.py. This section covers 9 nodes and 10 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Drive Modular Driver (9 nodes, 10 edges)
+    subgraph drive_modular_driver_External_generated_0e97926b["External / generated"]
+        os_999a3419("os")
+        sys_b4c56ee8("sys")
+        modular_driver_perception_black_05fcaa39("driver perception black")
+        modular_driver_runner_dbc5c686("modular_driver_runner")
+        modular_driver_perception_white_2c8fb3d7("driver perception white")
+    end
+    subgraph drive_modular_driver_drive_black_py_a7f07d0d["drive_black.py"]
+        drive_black_8e2c5f5c("drive_black.py")
+        drive_black_rationale_1_58b595f1("Modular entry point for the BLACK-DASH...<br/><small>drive_black.py</small>")
+    end
+    subgraph drive_modular_driver_drive_white_py_5f025b53["drive_white.py"]
+        drive_white_24a62635("drive_white.py")
+        drive_white_rationale_1_022acdf9("Modular entry point for the WHITE-DASH...<br/><small>drive_white.py</small>")
+    end
+    drive_black_8e2c5f5c -->|imports| os_999a3419
+    drive_black_8e2c5f5c -->|imports| sys_b4c56ee8
+    drive_black_8e2c5f5c -->|imports| modular_driver_perception_black_05fcaa39
+    drive_black_8e2c5f5c -->|imports| modular_driver_runner_dbc5c686
+    drive_white_24a62635 -->|imports| os_999a3419
+    drive_white_24a62635 -->|imports| sys_b4c56ee8
+    drive_white_24a62635 -->|imports| modular_driver_perception_white_2c8fb3d7
+    drive_white_24a62635 -->|imports| modular_driver_runner_dbc5c686
+    class os_999a3419 function;
+    class sys_b4c56ee8 function;
+    class modular_driver_perception_black_05fcaa39 function;
+    class modular_driver_runner_dbc5c686 function;
+    class modular_driver_perception_white_2c8fb3d7 function;
+    class drive_black_8e2c5f5c module;
+    class drive_black_rationale_1_58b595f1 concept;
+    class drive_white_24a62635 module;
+    class drive_white_rationale_1_022acdf9 concept;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>drive_black.py</code><br><small style="color:var(--muted)">drive_black.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>driver perception black</code><br><code>modular_driver_runner</code><br><code>os</code><br>+1 more</td>
+  <td>Module file in drive_black.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>drive_white.py</code><br><small style="color:var(--muted)">drive_white.py</small></td>
+  <td><span class="tag tag-class">Module</span></td>
+  <td>External entry / no inbound edge</td>
+  <td><code>driver perception white</code><br><code>modular_driver_runner</code><br><code>os</code><br>+1 more</td>
+  <td>Module file in drive_white.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>Modular entry point for the BLACK-DASH (white mat) driver. Run either as:…</code><br><small style="color:var(--muted)">drive_black.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Modular entry point for the BLACK-DASH (white mat) driver. Run either as:….</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>Modular entry point for the WHITE-DASH toy-mat driver. Run either as: python…</code><br><small style="color:var(--muted)">drive_white.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Modular entry point for the WHITE-DASH toy-mat driver. Run either as: python….</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>modular_driver_perception_black</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>drive_black.py</code><br><small style="color:var(--muted)">drive_black.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>modular_driver_perception_black node in project.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>modular_driver_perception_white</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>drive_white.py</code><br><small style="color:var(--muted)">drive_white.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>modular_driver_perception_white node in project.</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>modular_driver_runner</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>drive_black.py</code><br><small style="color:var(--muted)">drive_black.py</small><br><code>drive_white.py</code><br><small style="color:var(--muted)">drive_white.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>modular_driver_runner node in project.</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>os</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>camera.py</code><br><small style="color:var(--muted)">camera.py</small><br><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>drive_black.py</code><br><small style="color:var(--muted)">drive_black.py</small><br>+3 more</td>
+  <td>No direct outbound edge</td>
+  <td>os node in project.</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>sys</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>config.py</code><br><small style="color:var(--muted)">config.py</small><br><code>drive_black.py</code><br><small style="color:var(--muted)">drive_black.py</small><br><code>drive_white.py</code><br><small style="color:var(--muted)">drive_white.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>sys node in project.</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>drive_black.py</code></td><td>2 nodes</td></tr>
+<tr><td><code>drive_white.py</code></td><td>2 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: imports x4, imports x4, explains x2. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<!-- ====== 8. Perception Blackpy Road ====== -->
+<h2 id="perception-blackpy-road">8. Perception Blackpy Road</h2>
+<p>Perception Blackpy Road groups implementation around perception, blackpy, road, detection, mostly in perception_black.py. This section covers 9 nodes and 8 internal edges; the diagram shows only representative relationships to stay readable.</p>
+
+<div class="mermaid">
+%%{init: {"theme": "dark", "themeVariables": {"fontSize": "15.0px", "fontFamily": "Segoe UI, system-ui, sans-serif", "primaryColor": "#1e293b", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#38bdf8", "secondaryColor": "#0f172a", "tertiaryColor": "#334155", "lineColor": "#64748b", "textColor": "#e2e8f0"}, "flowchart": {"htmlLabels": true, "curve": "basis", "nodeSpacing": 48, "rankSpacing": 64, "padding": 14, "diagramPadding": 10, "useMaxWidth": true}}}%%
+flowchart LR
+    %% Section: Perception Blackpy Road (9 nodes, 8 edges)
+    subgraph perception_blackpy_road_perception_black_py_6e281c97["perception_black.py"]
+        perception_black_blackdashfinder_a139b405("BlackDashFinder<br/><small>perception_black.py</small>")
+        perception_black_blackdashfinder_prepare_detecti_345e1b4d("_prepare_detection_image()<br/><small>perception_black.py</small>")
+        perception_black_blackdashfinder_candidate_thres_ea2c0924("_candidate_thresholds()<br/><small>perception_black.py</small>")
+        perception_black_blackdashfinder_road_fraction_83201c88("_road_fraction()<br/><small>perception_black.py</small>")
+        perception_black_rationale_18_45d91755("Detects black centre dashes on a white...<br/><small>perception_black.py</small>")
+        perception_black_rationale_23_a2d0be52("Invert the frame so black dashes become...<br/><small>perception_black.py</small>")
+        perception_black_rationale_34_591af560("Share of ground points (X, Z) that look...<br/><small>perception_black.py</small>")
+        perception_black_rationale_27_f815a25d("Use both relative ratios and additive d...<br/><small>perception_black.py</small>")
+    end
+    perception_black_py_ndarray_64ed0294("ndarray")
+    perception_black_blackdashfinder_a139b405 -->|method| perception_black_blackdashfinder_prepare_detecti_345e1b4d
+    perception_black_blackdashfinder_a139b405 -->|method| perception_black_blackdashfinder_candidate_thres_ea2c0924
+    perception_black_blackdashfinder_a139b405 -->|method| perception_black_blackdashfinder_road_fraction_83201c88
+    class perception_black_blackdashfinder_a139b405 klass;
+    class perception_black_blackdashfinder_prepare_detecti_345e1b4d function;
+    class perception_black_blackdashfinder_candidate_thres_ea2c0924 function;
+    class perception_black_blackdashfinder_road_fraction_83201c88 function;
+    class perception_black_rationale_18_45d91755 concept;
+    class perception_black_rationale_23_a2d0be52 concept;
+    class perception_black_rationale_34_591af560 concept;
+    class perception_black_rationale_27_f815a25d concept;
+    class perception_black_py_ndarray_64ed0294 function;
+    classDef entry fill:#422006,stroke:#fbbf24,color:#fde68a,stroke-width:1px;
+    classDef api fill:#450a0a,stroke:#f87171,color:#fee2e2,stroke-width:1px;
+    classDef async fill:#2e1065,stroke:#a78bfa,color:#ede9fe,stroke-width:1px;
+    classDef klass fill:#064e3b,stroke:#34d399,color:#d1fae5,stroke-width:1px;
+    classDef ui fill:#831843,stroke:#f472b6,color:#fce7f3,stroke-width:1px;
+    classDef module fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:1px;
+    classDef test fill:#3f3f46,stroke:#a1a1aa,color:#f4f4f5,stroke-width:1px;
+    classDef concept fill:#292524,stroke:#a8a29e,color:#fafaf9,stroke-dasharray:4 3;
+    classDef function fill:#0f172a,stroke:#38bdf8,color:#e0f2fe,stroke-width:1px;
+</div>
+
+<h3>Call Details</h3>
+<table class="call-table">
+<tr>
+  <th style="width:5%">#</th>
+  <th style="width:28%">Node</th>
+  <th style="width:10%">Type</th>
+  <th style="width:17%">Caller</th>
+  <th style="width:20%">Callees</th>
+  <th style="width:20%">Description</th>
+</tr>
+<tr>
+  <td>1</td>
+  <td><code>BlackDashFinder</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-class">Class</span></td>
+  <td><code>__init__.py</code><br><small style="color:var(--muted)">__init__.py</small></td>
+  <td><code>_candidate_thresholds()</code><br><small style="color:var(--muted)">perception_black.py</small><br><code>_prepare_detection_image()</code><br><small style="color:var(--muted)">perception_black.py</small><br><code>_road_fraction()</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td>BlackDashFinder node in perception_black.py.</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td><code>._candidate_thresholds()</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BlackDashFinder</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._candidate_thresholds() node in perception_black.py.</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td><code>._prepare_detection_image()</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BlackDashFinder</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td>No direct outbound edge</td>
+  <td>._prepare_detection_image() node in perception_black.py.</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td><code>._road_fraction()</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td><code>BlackDashFinder</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><code>_sample()</code><br><small style="color:var(--muted)">perception_base.py</small></td>
+  <td>._road_fraction() node in perception_black.py.</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td><code>ndarray</code><br><small style="color:var(--muted)"></small></td>
+  <td><span class="tag tag-func">Function</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>ndarray node in project.</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td><code>Detects black centre dashes on a white road by inverting the detection frame.</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Detects black centre dashes on a white road by inverting the detection frame..</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td><code>Invert the frame so black dashes become bright marks on a dark road.</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Invert the frame so black dashes become bright marks on a dark road..</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td><code>Use both relative ratios and additive dark margins on the inverted image.</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Use both relative ratios and additive dark margins on the inverted image..</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td><code>Share of ground points (X, Z) that look like white road (no hue check).</code><br><small style="color:var(--muted)">perception_black.py</small></td>
+  <td><span class="tag tag-func">Concept</span></td>
+  <td>External entry / no inbound edge</td>
+  <td>No direct outbound edge</td>
+  <td>Design note for Share of ground points (X, Z) that look like white road (no hue check)..</td>
+</tr>
+</table>
+
+<div class="grid">
+  <div class="card">
+    <h4>Key Files</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><th>File</th><th>Coverage</th></tr>
+      <tr><td><code>perception_black.py</code></td><td>8 nodes</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Design Notes</h4>
+    <p>This section comes from graphify community clustering. Relationship summary: explains x4, method x3, references x1. The diagram prioritizes high-confidence calls or usage relationships; the table keeps the broader node inventory.</p>
+  </div>
+</div>
+<hr>
+
+<h2 id="stats">Project Statistics</h2>
+
+<div class="grid">
+  <div class="card">
+    <h4>Graph</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><td>Nodes</td><td>215</td></tr>
+      <tr><td>Edges</td><td>523</td></tr>
+      <tr><td>Hyperedges</td><td>0</td></tr>
+      <tr><td>Communities</td><td>8</td></tr>
+      <tr><td>Documented Sections</td><td>7</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Edge Confidence</h4>
+    <table style="width:100%;font-size:0.85rem;">
+      <tr><td>EXTRACTED</td><td>488</td></tr>
+      <tr><td>INFERRED</td><td>35</td></tr>
+      <tr><td>AMBIGUOUS</td><td>0</td></tr>
+    </table>
+  </div>
+</div>
+
+<div style="text-align:center; padding:40px 0; color: var(--muted); font-size:0.9rem;">
+  <p>modular_driver — Architecture Documentation</p>
+  <p>Generated: 2026-12-02 10:44 UTC · graphify callflow-html</p>
+</div>
+
+</div><!-- .container -->
+
+<script>
+(function () {
+  const mermaidConfig = {
+    startOnLoad: false,
+    theme: 'dark',
+    securityLevel: 'loose',
+    flowchart: { htmlLabels: true, useMaxWidth: true },
+    themeVariables: {
+      primaryColor: '#1e293b',
+      primaryTextColor: '#e2e8f0',
+      primaryBorderColor: '#38bdf8',
+      secondaryColor: '#0f172a',
+      tertiaryColor: '#334155',
+      lineColor: '#64748b',
+      textColor: '#e2e8f0',
+    }
+  };
+
+  mermaid.initialize(mermaidConfig);
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function enhanceMermaidDiagrams() {
+    document.querySelectorAll('.mermaid').forEach((container) => {
+      if (container.dataset.zoomReady === 'true') return;
+      const svg = container.querySelector('svg');
+      if (!svg) return;
+
+      container.dataset.zoomReady = 'true';
+      container.classList.add('is-enhanced');
+
+      const viewport = document.createElement('div');
+      viewport.className = 'mermaid-viewport';
+      svg.parentNode.insertBefore(viewport, svg);
+      viewport.appendChild(svg);
+
+      const toolbar = document.createElement('div');
+      toolbar.className = 'mermaid-toolbar';
+      toolbar.innerHTML = [
+        '<button type="button" data-action="zoom-out" title="Zoom out">-</button>',
+        '<span class="zoom-level" data-role="level">100%</span>',
+        '<button type="button" data-action="zoom-in" title="Zoom in">+</button>',
+        '<button type="button" data-action="fit" title="Fit width">Fit</button>',
+        '<button type="button" data-action="reset" title="Reset view">Reset</button>'
+      ].join('');
+      container.insertBefore(toolbar, viewport);
+
+      const state = { scale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0, originX: 0, originY: 0 };
+      const level = toolbar.querySelector('[data-role="level"]');
+
+      function applyTransform() {
+        svg.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+        level.textContent = `${Math.round(state.scale * 100)}%`;
+      }
+
+      function zoomBy(delta) {
+        state.scale = clamp(state.scale + delta, 0.25, 3);
+        applyTransform();
+      }
+
+      function reset() {
+        state.scale = 1;
+        state.x = 0;
+        state.y = 0;
+        applyTransform();
+      }
+
+      function fitWidth() {
+        const rawWidth = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width
+          ? svg.viewBox.baseVal.width
+          : svg.getBoundingClientRect().width / state.scale;
+        if (!rawWidth) {
+          reset();
+          return;
+        }
+        state.scale = clamp((viewport.clientWidth - 48) / rawWidth, 0.25, 1.4);
+        state.x = 0;
+        state.y = 0;
+        applyTransform();
+      }
+
+      toolbar.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-action]');
+        if (!button) return;
+        const action = button.dataset.action;
+        if (action === 'zoom-in') zoomBy(0.15);
+        if (action === 'zoom-out') zoomBy(-0.15);
+        if (action === 'fit') fitWidth();
+        if (action === 'reset') reset();
+      });
+
+      viewport.addEventListener('wheel', (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        zoomBy(event.deltaY < 0 ? 0.1 : -0.1);
+      }, { passive: false });
+
+      viewport.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        state.dragging = true;
+        state.startX = event.clientX;
+        state.startY = event.clientY;
+        state.originX = state.x;
+        state.originY = state.y;
+        viewport.classList.add('is-dragging');
+        viewport.setPointerCapture(event.pointerId);
+      });
+
+      viewport.addEventListener('pointermove', (event) => {
+        if (!state.dragging) return;
+        state.x = state.originX + event.clientX - state.startX;
+        state.y = state.originY + event.clientY - state.startY;
+        applyTransform();
+      });
+
+      function endDrag(event) {
+        if (!state.dragging) return;
+        state.dragging = false;
+        viewport.classList.remove('is-dragging');
+        if (viewport.hasPointerCapture(event.pointerId)) {
+          viewport.releasePointerCapture(event.pointerId);
+        }
+      }
+
+      viewport.addEventListener('pointerup', endDrag);
+      viewport.addEventListener('pointercancel', endDrag);
+      applyTransform();
+    });
+  }
+
+  function renderMermaid() {
+    const result = mermaid.run
+      ? mermaid.run({ querySelector: '.mermaid' })
+      : Promise.resolve();
+    Promise.resolve(result)
+      .then(enhanceMermaidDiagrams)
+      .catch((error) => {
+        console.error('Mermaid render failed:', error);
+        enhanceMermaidDiagrams();
+      });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderMermaid);
+  } else {
+    renderMermaid();
+  }
+})();
+</script>
+
+</body>
+</html>

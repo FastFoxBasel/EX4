@@ -1,0 +1,386 @@
+"""Shared main loop, CLI parsing, keyboard handling, logging, and latency test."""
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import os
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from .camera import LatestFrame, prepare_frame
+from .config import (
+    BACKUP_ENABLED,
+    BACKUP_SPEED_LEVELS,
+    CENTER,
+    DEFAULT_TRIM,
+    FRAME_STALL_SECONDS,
+    GAIN_MAX,
+    LINE_MODE,
+    LINE_MODES,
+    RTSP_URL,
+    STEADY_SPEED,
+    STEER_GAIN,
+    STEER_OVERRIDE,
+    STEER_OVERRIDE_TICKS,
+    THROTTLE_CURVE,
+    THROTTLE_STOP,
+    THROTTLE_STRAIGHT,
+    TURN_BOOST,
+    TURN_BOOST_LEVELS,
+)
+from .controller import LapController
+from .display import create_minimap, draw_view
+from .hardware import SafeSender
+from .perception_base import BaseDashFinder
+from beginner_car_control import CarController
+
+
+@dataclass(frozen=True)
+class DriverVariant:
+    """Configuration bundle distinguishing white-dash and black-dash entry points."""
+
+    finder_factory: Callable[[], BaseDashFinder]
+    window_name: str
+    minimap_window_name: str
+    mode_label: str
+    show_paint_feedback: bool
+    cli_description: str
+
+
+def run(args: argparse.Namespace, variant: DriverVariant) -> None:
+    """Execute the live or offline driving loop for a given `DriverVariant`."""
+    offline = args.video is not None
+    source = args.video if offline else RTSP_URL
+    camera = LatestFrame(source, prepare=prepare_frame) if not offline else None
+    cap = None
+    if offline:
+        cap = cv2.VideoCapture(args.video)
+        if not cap.isOpened():
+            raise RuntimeError(f"Could not open video: {args.video}")
+        fps_src = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    elif not camera.start():
+        camera.release()
+        raise RuntimeError(f"Could not open the car camera: {RTSP_URL}")
+
+    car = None
+    if not offline and not args.no_car:
+        car = CarController()
+        car.stop_and_center()
+    sender = SafeSender(car)
+
+    finder = variant.finder_factory()
+    finder.line_mode = args.line
+    controller = LapController()
+    controller.steady_speed = args.steady_speed or STEADY_SPEED
+    if args.turn_boost is not None:
+        controller.turn_boost = max(0.0, args.turn_boost)
+    controller.backup_enabled = BACKUP_ENABLED and not args.no_backup
+    controller.steer_override = STEER_OVERRIDE or args.steer_override
+    if offline:
+        controller.arm(0.0)
+
+    grid = False
+    show_mask = False
+    minimap = create_minimap(
+        window_name=variant.minimap_window_name,
+        mode_label=variant.mode_label,
+        show_paint_feedback=variant.show_paint_feedback,
+    )
+
+    writer = None
+    log_file = None
+    log_writer = None
+    log_path = args.log
+    if log_path is None and not offline:
+        os.makedirs("logs", exist_ok=True)
+        log_path = os.path.join("logs", f"mat_drive_{time.strftime('%Y%m%d_%H%M%S')}.csv")
+    if log_path:
+        log_file = open(log_path, "w", newline="", encoding="utf-8")
+        log_writer = csv.writer(log_file)
+        log_writer.writerow([
+            "t", "state", "steering", "throttle", "n_dashes", "n_candidates",
+            "target_x", "target_z", "curvature", "turn_ahead_deg", "contrast", "road_v", "proc_ms", "hug_offset",
+        ])
+    out_path = args.out
+
+    print("Mat lap drive ready." + ("  OFFLINE VIDEO TEST" if offline else "  Car is DISARMED."))
+    if not offline:
+        print("Click the video window, then A = arm, X/Space = stop, Q/Esc = quit.")
+        print(f"Throttle straight/curve = {THROTTLE_STRAIGHT}/{THROTTLE_CURVE}; use +/- to change.")
+
+    last_seq = -1
+    last_frame_time = time.monotonic()
+    frames = 0
+    fps_t0 = time.monotonic()
+    fps = 0.0
+    sim_t = 0.0
+    pending_keys = []
+    perc = None
+    view = None
+    try:
+        while True:
+            if offline:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                sim_t += 1.0 / fps_src
+                now = sim_t
+                age_ms = 0.0
+            else:
+                got = camera.latest()
+                now = time.monotonic()
+                if got is None or got[2] == last_seq:
+                    if now - last_frame_time > FRAME_STALL_SECONDS and controller.armed:
+                        cmd = controller.update(None, now)
+                        sender.set(cmd.steering, cmd.throttle)
+                    key = cv2.waitKey(2) & 0xFF
+                    if key in (ord("q"), 27):
+                        break
+                    if key in (ord("x"), ord("X"), ord(" ")):
+                        controller.disarm()
+                        sender.set(CENTER, THROTTLE_STOP)
+                    elif key != 255:
+                        pending_keys.append(key)
+                    continue
+                frame, stamp, last_seq = got
+                last_frame_time = now
+                age_ms = (now - stamp) * 1000.0
+
+            key = -1
+            if not args.no_window:
+                polled_key = cv2.waitKey(1) & 0xFF
+                if polled_key != 255:
+                    pending_keys.append(polled_key)
+            if pending_keys:
+                key = pending_keys.pop(0)
+            if key in (ord("q"), 27):
+                break
+            if key in (ord("a"), ord("A")) and not offline:
+                controller.arm(now)
+            elif key in (ord("x"), ord("X"), ord(" ")):
+                controller.disarm()
+                sender.set(CENTER, THROTTLE_STOP)
+            elif key in (ord("+"), ord("=")):
+                controller.speed_shift = min(controller.speed_shift + 2, 30)
+            elif key in (ord("-"), ord("_")):
+                controller.speed_shift = max(controller.speed_shift - 2, -4)
+            elif key == ord("]"):
+                controller.gain = min(controller.gain * 1.1, GAIN_MAX)
+                print(f"Gain: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%} of max)")
+            elif key == ord("["):
+                controller.gain = max(controller.gain / 1.1, 20.0)
+                print(f"Gain: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%} of max)")
+            elif key in (ord("9"), ord("0")):
+                levels = BACKUP_SPEED_LEVELS
+                k = levels.index(controller.backup_speed) + (1 if key == ord("0") else -1)
+                controller.backup_speed = levels[max(0, min(len(levels) - 1, k))]
+                print(f"Reverse speed: {controller.backup_speed}x (throttle {controller.reverse_throttle()})")
+            elif key in (ord("n"), ord("N")):
+                controller.gain = STEER_GAIN
+                print(f"Gain reset to default: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%})")
+            elif key in (ord(","), ord("<")):
+                controller.manual_trim -= 2
+                print(f"Manual turn trim: {controller.manual_trim:+d} (steer left)")
+            elif key in (ord("."), ord(">")):
+                controller.manual_trim += 2
+                print(f"Manual turn trim: {controller.manual_trim:+d} (steer right)")
+            elif key in (ord("c"), ord("C")):
+                controller.manual_trim = DEFAULT_TRIM
+                print(f"Manual turn trim reset to {DEFAULT_TRIM:+d}")
+            elif key in (ord("b"), ord("B")):
+                controller.backup_enabled = not controller.backup_enabled
+                print("Back-up (three-point turn):", "ON" if controller.backup_enabled else "OFF")
+            elif key in (ord("s"), ord("S")):
+                controller.steady_speed = not controller.steady_speed
+                print("Steady speed in turns:", "ON" if controller.steady_speed else "OFF")
+            elif key in (ord("t"), ord("T")):
+                next_levels = [v for v in TURN_BOOST_LEVELS if v > controller.turn_boost]
+                controller.turn_boost = float(next_levels[0] if next_levels else TURN_BOOST_LEVELS[0])
+                print(f"Turn boost: {controller.turn_boost:.0f} (levels: {'/'.join(map(str, TURN_BOOST_LEVELS))})")
+            elif key in (ord("o"), ord("O")):
+                controller.steer_override = not controller.steer_override
+                print(
+                    f"Steering override ({STEER_OVERRIDE_TICKS} ticks):",
+                    "ON" if controller.steer_override else "OFF",
+                    f"-> full lock = bytes {int(CENTER + controller.manual_trim - controller.left_range)}"
+                    f"..{int(CENTER + controller.manual_trim + controller.right_range)}",
+                )
+            elif key in (ord("v"), ord("V"), ord("h"), ord("H")):
+                k = LINE_MODES.index(finder.line_mode)
+                finder.line_mode = LINE_MODES[(k + 1) % len(LINE_MODES)]
+                print("Line mode:", finder.line_mode)
+            elif key in (ord("g"), ord("G")):
+                grid = not grid
+            elif key in (ord("k"), ord("K")) and perc is not None:
+                est = finder.estimate_horizon(perc.chain)
+                if est is None:
+                    print("K: need >= 4 chained dashes on a straight")
+                else:
+                    frac, period, err = est
+                    print(
+                        f"K: horizon {frac:.3f} (was {finder.horizon:.3f}), "
+                        f"dash period {period:.2f} camera heights, fit error {err:.3f}. "
+                        f"Applied for this run; copy into HORIZON_FRACTION / NOMINAL_PERIOD."
+                    )
+                    finder.set_horizon(frac)
+            elif key in (ord("m"), ord("M")):
+                show_mask = not show_mask
+            elif key in (ord("p"), ord("P")) and view is not None:
+                os.makedirs("assets", exist_ok=True)
+                name = os.path.join("assets", f"mat_drive_{int(time.time())}.png")
+                cv2.imwrite(name, view)
+                print("Saved", name)
+            elif key in (ord("r"), ord("R")) and not offline and view is not None:
+                if writer is None:
+                    os.makedirs("logs", exist_ok=True)
+                    out_path = os.path.join("logs", f"mat_drive_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
+                    print("Recording to", out_path)
+                    writer = cv2.VideoWriter(
+                        out_path, cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (view.shape[1], view.shape[0])
+                    )
+                else:
+                    writer.release()
+                    writer, out_path = None, None
+                    print("Recording stopped")
+
+            finder.turn_hint = controller.turn_hint(now) if controller.armed else 0.0
+            perc = finder.find(frame, want_mask=show_mask)
+            cmd = controller.update(perc, now)
+            sender.set(cmd.steering, cmd.throttle)
+
+            frames += 1
+            if now - fps_t0 >= 1.0 and not offline:
+                fps = frames / (now - fps_t0)
+                frames, fps_t0 = 0, now
+
+            if log_writer is not None:
+                tgt = perc.target or (float("nan"), float("nan"))
+                log_writer.writerow([
+                    f"{now:.3f}", cmd.state, cmd.steering, cmd.throttle, perc.n_chain, len(perc.dashes),
+                    f"{tgt[0]:.3f}", f"{tgt[1]:.3f}", f"{perc.curvature:.4f}",
+                    f"{math.degrees(perc.turn_ahead):.1f}", f"{perc.contrast:.2f}", f"{perc.road_v:.1f}",
+                    f"{perc.proc_ms:.1f}", f"{perc.hug_offset:.3f}",
+                ])
+
+            info = {
+                "gain": controller.gain,
+                "trim": controller.manual_trim,
+                "turn_trim": controller.turn_trim,
+                "line_mode": finder.line_mode,
+                "steady": controller.steady_speed,
+                "turn_boost": controller.turn_boost,
+                "backup": controller.backup_enabled,
+                "backup_speed": controller.backup_speed,
+                "override": controller.steer_override,
+                "shift": controller.speed_shift,
+                "age_ms": age_ms,
+                "fps": fps,
+            }
+            view = draw_view(perc, cmd, info, grid, show_mask)
+            minimap.update(perc, cmd, info, now, show_window=not args.no_window)
+            if out_path and writer is None:
+                writer = cv2.VideoWriter(
+                    out_path,
+                    cv2.VideoWriter_fourcc(*"mp4v"),
+                    fps_src if offline else 25.0,
+                    (view.shape[1], view.shape[0]),
+                )
+            if writer is not None:
+                writer.write(view)
+            if not args.no_window:
+                cv2.imshow(variant.window_name, view)
+    finally:
+        print("Stopping and centring the car.")
+        try:
+            sender.close()
+        finally:
+            if camera is not None:
+                camera.release()
+            if cap is not None:
+                cap.release()
+            if writer is not None:
+                writer.release()
+            if log_file is not None:
+                log_file.close()
+            minimap.finish(show_summary_window=not args.no_window)
+            cv2.destroyAllWindows()
+
+
+def latency_test(args: argparse.Namespace) -> None:
+    """Measure end-to-end camera latency with an on-screen clock (never sends car commands)."""
+    camera = LatestFrame(args.video or RTSP_URL)
+    if not camera.start():
+        camera.release()
+        raise RuntimeError("Could not open the camera stream")
+    print("Point the car camera at this window.  SPACE = freeze / unfreeze, Q = quit.")
+    t_start = time.monotonic()
+    frozen = None
+    last_seq, frames, fps, fps_t0 = -1, 0, 0.0, time.monotonic()
+    try:
+        while True:
+            got = camera.latest()
+            now = time.monotonic()
+            if got is not None and got[2] != last_seq:
+                last_seq = got[2]
+                frames += 1
+            if now - fps_t0 >= 1.0:
+                fps, frames, fps_t0 = frames / (now - fps_t0), 0, now
+            if frozen is None:
+                head = np.full((150, 960, 3), 255, np.uint8)
+                cv2.putText(head, f"{(now - t_start) % 100:06.2f}", (20, 125),
+                            cv2.FONT_HERSHEY_DUPLEX, 4.2, (0, 0, 0), 8, cv2.LINE_AA)
+                cv2.putText(head, f"camera fps {fps:4.1f}   SPACE freeze   Q quit", (560, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (90, 90, 90), 1, cv2.LINE_AA)
+                if got is not None:
+                    img = got[0]
+                    img = cv2.resize(img, (960, int(img.shape[0] * 960 / img.shape[1])))
+                else:
+                    img = np.zeros((540, 960, 3), np.uint8)
+                view = np.vstack([head, img])
+            else:
+                view = frozen
+            cv2.imshow("Latency test", view)
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27):
+                break
+            if key == ord(" "):
+                frozen = None if frozen is not None else view.copy()
+    finally:
+        camera.release()
+        cv2.destroyAllWindows()
+
+
+def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=description)
+    p.add_argument("--video", help="run on a recorded video instead of the car (never sends commands)")
+    p.add_argument("--out", help="write the annotated view to this mp4")
+    p.add_argument("--log", help="write a per-frame CSV log here (live runs log to ./logs by default)")
+    p.add_argument("--no-window", action="store_true", help="do not open a window (offline testing)")
+    p.add_argument("--no-car", action="store_true", help="live camera but never send drive commands")
+    p.add_argument("--no-backup", action="store_true",
+                   help="never reverse to finish a turn (B toggles it while driving)")
+    p.add_argument("--steer-override", action="store_true",
+                   help="full lock = STEER_OVERRIDE_TICKS each way (O toggles it while driving)")
+    p.add_argument("--steady-speed", action="store_true",
+                   help="never slow down for turns (S toggles it while driving)")
+    p.add_argument("--turn-boost", type=float, default=None, metavar="N",
+                   help=f"extra throttle steps at full lock (default {TURN_BOOST}; 0 = off)")
+    p.add_argument("--line", choices=LINE_MODES, default=LINE_MODE,
+                   help="racing line: racing (outside then inside curb), inside (inside curb only), off")
+    p.add_argument("--latency-test", action="store_true",
+                   help="measure the camera delay with an on-screen clock (never drives)")
+    return p.parse_args()
+
+
+def main(variant: DriverVariant) -> None:
+    """CLI entry point shared by `drive_white.py` and `drive_black.py`."""
+    args = parse_args(variant.cli_description)
+    if args.latency_test:
+        latency_test(args)
+    else:
+        run(args, variant)
