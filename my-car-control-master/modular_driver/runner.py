@@ -12,6 +12,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from . import accel
 from .camera import LatestFrame, prepare_frame
 from .config import (
     BACKUP_ENABLED,
@@ -374,12 +375,24 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
                    help="racing line: racing (outside then inside curb), inside (inside curb only), off")
     p.add_argument("--latency-test", action="store_true",
                    help="measure the camera delay with an on-screen clock (never drives)")
+    p.add_argument("--gpu", action="store_true",
+                   help="run image preprocessing on the GPU via OpenCL (AMD/Intel/NVIDIA); "
+                        "falls back to CPU if OpenCL is unavailable")
     return p.parse_args()
 
 
 def main(variant: DriverVariant) -> None:
     """CLI entry point shared by `drive_white.py` and `drive_black.py`."""
     args = parse_args(variant.cli_description)
+    if args.gpu:
+        device = accel.enable_gpu()
+        if device:
+            print(f"GPU mode: OpenCL on {device}")
+        else:
+            print("GPU mode requested but OpenCL is unavailable -- running on CPU.")
+    else:
+        accel.disable_gpu()
+        print("CPU mode (add --gpu to use OpenCL)")
     if args.latency_test:
         latency_test(args)
     else:
