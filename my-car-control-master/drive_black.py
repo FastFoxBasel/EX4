@@ -1,4 +1,25 @@
-"""Drive the toy-mat circuit by following its white centre dashes.
+"""Drive a WHITE mat by following its BLACK centre dashes.
+
+BLACK-DASH VERSION (copy of mat_lap_drive_v3_GPT_tested.py)
+----------------------------------------------------------
+Same driver, steering and lost-line logic as the tested version, but for a
+mat where the road is WHITE and the centre dashes are BLACK:
+  * The detector works on an INVERTED copy of each frame (255 - pixel), so
+    the black dashes become bright marks on a dark road and every dash test
+    (shape, size, length, contrast, chaining, gap, road on both sides) works
+    unchanged.  The screen still shows the normal colour picture.
+  * The road tests use a fixed brightness MARGIN above the road (see
+    ROAD_V_MARGIN / GAP_ABS_MARGIN / DARK_*_MARGIN) as well as the ratio:
+    the inverted white road is very dark, so ratios alone would call every
+    light shadow "not road".
+  * No crossings, curbs, grass, sand or other coloured areas are checked:
+    the paint masks are always empty, so nothing is outlined, no dash is
+    dropped for touching colour and every dash counts as reachable.  The
+    road-hue test is off too (the white road has no colour to learn).
+  * M shows the BLACK-mark mask.
+
+Text below this point is from the original (white-dash) version; read
+"white dash" as "black dash" and ignore the curb / grass / sand parts.
 
 Why this exists
 ---------------
@@ -70,10 +91,11 @@ Keys (click the video window first)
   G          toggle ground-grid overlay (to check the camera model)
   V / H      line mode: off -> inside -> racing (see LINE_MODE; default off)
   S          steady speed on/off: same speed in turns as on straights
+  T          cycle turn boost: 0 -> 2 -> 4 -> 6 (extra throttle in turns)
   O          steering override on/off: full lock = STEER_OVERRIDE_TICKS
   B          back-up (three-point turn) on/off, see BACKUP_*
   K          on a straight: measure the horizon from the visible dashes
-  M          toggle white-mask view
+  M          toggle black-mark mask view
   R          start / stop recording an annotated video
   P          save a screenshot
   Q / ESC    quit (the car is stopped and centred first)
@@ -104,6 +126,7 @@ from beginner_car_control import (
     CarController,
     clamp,
 )
+from minimap import Minimap
 
 # =============================================================================
 # TUNING -- everything you are likely to touch is in this block
@@ -123,8 +146,9 @@ STEADY_SPEED = True
 # how far (0 straight .. full value at full lock).  The throttle byte sets motor
 # POWER, not speed: turned wheels scrub and drag, so the same byte drives the
 # car slower in a turn.  The boost makes up for that drag.  0 = off.
-# --turn-boost N overrides it at start.
+# --turn-boost N overrides it at start; T cycles TURN_BOOST_LEVELS live.
 TURN_BOOST = 6
+TURN_BOOST_LEVELS = (0, 2, 4, 6)
 
 # --- BACK UP (three-point turn) when the car has COMPLETELY lost sight of the
 # path it was turning on: SEARCH (no path, no reachable dash in view) for
@@ -371,23 +395,17 @@ GAP_SIDE_OFFSET = 0.35 * P    # road reference beside a gap (relative gap test)
 GAP_REL_MAX = 1.20            # gap may be at most this much brighter than beside it
 ROAD_OK_FRACTION = 0.65       # share of samples that must look like road
 
-# --- off-road paint: red = CURB, green = GRASS, mustard/brown = SAND.  All
-# three are marked on screen, and a white mark TOUCHING any of them is not a
-# centre dash (curb stripes, edge lines along curbs, grass and sand borders).
-RED_HUE_LOW = 10              # OpenCV hue (0..179): red is <= this ...
-RED_HUE_HIGH = 168            # ... or >= this
-RED_SAT_MIN = 100             # saturated (the pink/beige floor is not)
-RED_VAL_MIN = 70              # not black
-RED_MIN_AREA = 30             # smaller patches (work pixels, any colour) are noise: specks, compression, small objects
-GREEN_HUE_LOW, GREEN_HUE_HIGH = 35, 85      # OpenCV hue of the grass / bushes
-GREEN_SAT_MIN, GREEN_VAL_MIN = 80, 50
-SAND_HUE_LOW, SAND_HUE_HIGH = 11, 34        # mustard / brown sand (and the yellow crossing blocks)
-SAND_SAT_MIN, SAND_VAL_MIN = 90, 90
-# A curb's red and white stripes are painted end to end, touching.  A white
-# mark is ignored only if it TOUCHES the paint; any strip of road between them
-# (however thin) means it is not part of it.  CURB_TOUCH_PX allows for the 1-2
-# blurred pixels where two colours meet in the camera picture.
-CURB_TOUCH_PX = 2
+# --- BLACK dashes on a WHITE road.  The detector inverts the picture, so
+# "bright" below means "dark" on the real mat.  On the inverted picture the
+# white road is very dark (~20-60), so brightness RATIOS against it are
+# touchy: a light shadow on the white road would double its inverted value.
+# These additive margins (inverted brightness steps, 0..255) are used instead
+# wherever they are the looser test.
+DARK_LO_MARGIN = 70           # a mark pixel: at least this much darker than the road ...
+DARK_HI_MARGIN = 110          # ... and each mark has a pixel at least this much darker
+ROAD_V_MARGIN = 60            # a road pixel: at most this much darker than the road
+GAP_ABS_MARGIN = 14           # a gap between dashes: at most this much darker than beside it
+# No coloured areas (curbs, grass, sand, crossings) on this mat: not checked.
 
 # --- chain geometry (the mat: short dashes, 90-degree arcs of radius ~1.5 P)
 LINK_TOL = 0.35               # |link length - n periods| allowed, in periods
@@ -406,7 +424,8 @@ ZIGZAG_DEG = 15.0             # left-then-right (or reverse) bigger than this = 
 CHAIN_TURN_MAX_DEG = 135.0    # total bend visible at once (a U-turn is 180 over ~5 P)
 PREV_PATH_GATE = 1.0 * P      # a new chain must start this close to last frame's path
 
-WINDOW_NAME = "Mat Lap Drive - CLICK HERE"
+WINDOW_NAME = "Mat Lap Drive (black dashes) - CLICK HERE"
+MINIMAP_WINDOW_NAME = "Mat Lap Drive - Minimap (Black Dashes)"
 
 
 # =============================================================================
@@ -647,8 +666,12 @@ class DashFinder:
             self.prev_path = None
         cam = self.cam
 
-        hsv = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)
-        self._hsv_s = cv2.cvtColor(cv2.blur(work, (3, 3)), cv2.COLOR_BGR2HSV)
+        # BLACK dashes on a WHITE road: detect on the inverted picture, where
+        # they are bright marks on a dark road (what the detector expects).
+        # `work` (normal colours) is still what the screen shows.
+        det = cv2.bitwise_not(work)
+        hsv = cv2.cvtColor(det, cv2.COLOR_BGR2HSV)
+        self._hsv_s = cv2.cvtColor(cv2.blur(det, (3, 3)), cv2.COLOR_BGR2HSV)
         self._update_road_model(hsv, cam)
         self._update_paint_masks(hsv)
 
@@ -715,39 +738,13 @@ class DashFinder:
 
     # ------------------------------------------------------------------ curbs
     def _update_paint_masks(self, hsv: np.ndarray) -> None:
-        """Find red (curb), green (grass) and mustard (sand) paint once per frame.
-
-        _paint_masks (for the display) keep only patches big enough to be real
-        paint.  _paint_touch is each mask grown by CURB_TOUCH_PX, so a white
-        blob overlapping it is touching that paint.
-        """
-        h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-        raw = {
-            "curb": ((h <= RED_HUE_LOW) | (h >= RED_HUE_HIGH)) & (s >= RED_SAT_MIN) & (v >= RED_VAL_MIN),
-            "grass": (h >= GREEN_HUE_LOW) & (h <= GREEN_HUE_HIGH) & (s >= GREEN_SAT_MIN) & (v >= GREEN_VAL_MIN),
-            "sand": (h >= SAND_HUE_LOW) & (h <= SAND_HUE_HIGH) & (s >= SAND_SAT_MIN) & (v >= SAND_VAL_MIN),
-        }
-        k = 2 * CURB_TOUCH_PX + 1
+        """This mat has no curbs, grass, sand or crossings: nothing to mark.
+        Empty masks = nothing outlined, no dash dropped for touching paint,
+        every dash reachable, no curve blocked."""
         self._paint_masks, self._paint_touch = {}, {}
-        block = np.zeros(hsv.shape[:2], np.uint8)
-        for name, m in raw.items():
-            m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-            count, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
-            keep = np.zeros(count, bool)
-            keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= RED_MIN_AREA
-            mask = keep[labels].astype(np.uint8)
-            self._paint_masks[name] = mask * 255
-            self._paint_touch[name] = cv2.dilate(mask, np.ones((k, k), np.uint8)) > 0
-            block |= mask
-        # what a route to a dash may not cross (grown 1 px so thin curbs are not missed)
-        self._paint_block = cv2.dilate(block, np.ones((3, 3), np.uint8)) > 0
+        self._paint_block = None
 
     def _touching_paint(self, blob: np.ndarray, x0: int, y0: int) -> str | None:
-        """'curb' / 'grass' / 'sand' if this white blob touches that paint, else None."""
-        h, w = blob.shape
-        for name, touch in self._paint_touch.items():
-            if np.any(touch[y0:y0 + h, x0:x0 + w] & blob):
-                return name
         return None
 
     def _update_road_model(self, hsv: np.ndarray, cam: GroundCamera) -> None:
@@ -761,10 +758,7 @@ class DashFinder:
         v = lower[:, 2].astype(np.float32)
         ref = float(np.percentile(v, 35))
         self.road_v = ref if self.road_v is None else 0.7 * self.road_v + 0.3 * ref
-        sel = (v > 0.7 * self.road_v) & (v < 1.2 * self.road_v) & (lower[:, 1] > 50)
-        if int(sel.sum()) > 50:
-            hue = float(np.median(lower[sel, 0]))
-            self.road_h = hue if self.road_h is None else 0.8 * self.road_h + 0.2 * hue
+        # no road hue: the white road has no colour, and nothing coloured is checked
 
     def _sample(self, X, Z) -> np.ndarray:
         """HSV pixels (N, 3) at the visible ones of the ground points (X, Z)."""
@@ -789,11 +783,8 @@ class DashFinder:
         px = self._sample(X, Z)
         if len(px) == 0:
             return None
-        good = px[:, 2] < ROAD_V_MAX * max(float(self.road_v or 0.0), 20.0)
-        if self.road_h is not None:
-            dh = np.abs(px[:, 0] - self.road_h)
-            dh = np.minimum(dh, 180 - dh)
-            good &= ~((px[:, 1] > 70) & (dh > ROAD_HUE_TOL))
+        road = max(float(self.road_v or 0.0), 20.0)
+        good = px[:, 2] < max(ROAD_V_MAX * road, road + ROAD_V_MARGIN)   # not a dark mark
         return float(good.mean())
 
     def _sides_are_road(self, mx: float, mz: float, ux: float, uz: float) -> bool:
@@ -842,7 +833,7 @@ class DashFinder:
             (a.Z + vz * ts[:, None] + nz * side_lat[None, :]).ravel(),
         )
         if len(gap) and len(side):
-            if float(np.median(gap[:, 2])) > GAP_REL_MAX * float(np.median(side[:, 2])) + 6.0:
+            if float(np.median(gap[:, 2])) > GAP_REL_MAX * float(np.median(side[:, 2])) + GAP_ABS_MARGIN:
                 return False     # the "gap" is lighter than the road beside it
         return True
 
@@ -852,8 +843,9 @@ class DashFinder:
         sat = hsv[..., 1]
         val = hsv[..., 2]
         road_v = self.road_v
-        lo_thr = max(115.0, 1.40 * road_v)
-        hi_thr = max(160.0, 1.80 * road_v)
+        # (inverted picture: "bright" = dark on the mat)
+        lo_thr = max(115.0, 1.40 * road_v, road_v + DARK_LO_MARGIN)
+        hi_thr = max(160.0, 1.80 * road_v, road_v + DARK_HI_MARGIN)
 
         white_lo = ((val > lo_thr) & (sat < WHITE_SATURATION_MAX)).astype(np.uint8)
         white_hi = (val > hi_thr) & (sat < WHITE_SATURATION_MAX)
@@ -906,12 +898,6 @@ class DashFinder:
             contrast = blob_v / max(ring_med, 1.0)
             if contrast < MIN_CONTRAST or float(np.percentile(ring_v, 85)) > 0.88 * blob_v:
                 drop("contrast")
-                continue
-            # white TOUCHING red / green / mustard paint: curb stripe, edge line
-            # along a curb, grass or sand border.  Any road in between = keep it.
-            paint = self._touching_paint(blob, x0, y0)
-            if paint is not None:
-                drop(paint)
                 continue
 
             ys, xs = np.nonzero(blob)
@@ -1989,38 +1975,6 @@ def draw_ground_grid(view: np.ndarray, cam: GroundCamera) -> None:
         cv2.line(view, (int(xs[0] * SHOW), int(ys[0] * SHOW)), (int(xs[1] * SHOW), int(ys[1] * SHOW)), (255, 160, 0), 1)
 
 
-def draw_birdseye(view: np.ndarray, perc: Perception, cmd: Command) -> None:
-    size = max(60, min(190, view.shape[0] - 12))
-    x0, y0 = view.shape[1] - size - 8, 6
-    panel = np.full((size, size, 3), 24, np.uint8)
-    x_span, z_span = 2.5 * P, 5.0 * P
-    sx = size / (2.0 * x_span)
-    sz = size / z_span
-
-    def px(X, Z):
-        return int(size / 2 + X * sx), int(size - Z * sz)
-
-    for k in range(1, 5):                       # one row per dash period
-        cv2.line(panel, (0, px(0, k * P)[1]), (size - 1, px(0, k * P)[1]), (50, 50, 50), 1)
-    for x in (-ROAD_HALF_WIDTH, ROAD_HALF_WIDTH):  # where the edge lines would be
-        cv2.line(panel, px(x, 0), px(x, z_span), (45, 45, 70), 1)
-    cv2.line(panel, px(0, 0), px(0, z_span), (50, 50, 50), 1)
-    cv2.circle(panel, px(0, 0), int(LOOKAHEAD * sz), (70, 70, 70), 1)
-    for d in perc.dashes:
-        cv2.circle(panel, px(d.X, d.Z), 3, (0, 200, 255), -1)
-    if len(perc.path) >= 2:
-        pts = np.array([px(p[0], p[1]) for p in perc.path], np.int32)
-        cv2.polylines(panel, [pts], False, (0, 255, 0), 2, cv2.LINE_AA)
-    for d in perc.chain:
-        cv2.circle(panel, px(d.X, d.Z), 4, (0, 255, 0), -1)
-    if perc.target is not None:
-        cv2.drawMarker(panel, px(*perc.target), (0, 0, 255), cv2.MARKER_CROSS, 12, 2)
-    car = np.array([px(-0.2 * P, 0.0), px(0.2 * P, 0.0), px(0.0, 0.4 * P)], np.int32)
-    cv2.fillPoly(panel, [car], (255, 255, 255))
-    view[y0:y0 + size, x0:x0 + size] = cv2.addWeighted(view[y0:y0 + size, x0:x0 + size], 0.25, panel, 0.75, 0)
-    cv2.rectangle(view, (x0, y0), (x0 + size, y0 + size), (120, 120, 120), 1)
-
-
 def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask: bool) -> np.ndarray:
     work = perc.work
     if show_mask and perc.white_mask is not None:
@@ -2070,13 +2024,11 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
         cv2.drawMarker(view, (int(tx * SHOW), int(ty * SHOW)), (0, 0, 255), cv2.MARKER_CROSS, 22, 3)
         cv2.line(view, (view.shape[1] // 2, view.shape[0] - 1), (int(tx * SHOW), int(ty * SHOW)), (0, 0, 255), 1)
 
-    draw_birdseye(view, perc, cmd)
-
     # status text above the picture, keys + steering bar below it (the cropped
     # picture is short, so nothing is drawn over the road any more)
     w = view.shape[1]
     head = np.full((58, w, 3), 20, np.uint8)
-    foot = np.full((40, w, 3), 20, np.uint8)
+    foot = np.full((58, w, 3), 20, np.uint8)
     colour = {"TRACK": (0, 255, 0), "COAST": (0, 220, 255), "SEARCH": (0, 165, 255),
               "LOST": (0, 0, 255), "NO FRAME": (0, 0, 255), "DISARMED": (200, 200, 200),
               "RECOVER": (255, 0, 255), "SEEK": (255, 255, 0), "BACKUP": (0, 128, 255)}.get(cmd.state, (255, 255, 255))
@@ -2084,20 +2036,32 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
     gain_val = info.get('gain', 0)
     mult_str = f"({gain_val / GAIN_MAX:.0%})" if gain_val else ""
     trim_val = info.get('trim', 0)
+    boost_val = info.get('turn_boost', TURN_BOOST)
+    bkup_str = f" bkup {info.get('backup_speed', 0)}x" if info.get('backup') else ""
     cv2.putText(
         head,
-        f"steer {cmd.steering:3d}  thr {cmd.throttle:3d}  gain {gain_val:.0f}{mult_str}  "
-        f"mode {info.get('line_mode', '-')}{' steady' if info.get('steady') else ''}{f" backup {info.get('backup_speed', 0)}x" if info.get('backup') else ''}{' OVERRIDE' if info.get('override') else ''}  trim {trim_val:+d} turn{info.get('turn_trim', 0):+.0f}  spd {info.get('shift', 0):+d}  proc {perc.proc_ms:.1f}ms  "
-        f"fps {info.get('fps', 0):.0f}",
-        (8, 46), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (255, 255, 255), 1, cv2.LINE_AA,
+        f"steer {cmd.steering:3d} thr {cmd.throttle:3d} gain {gain_val:.0f}{mult_str} "
+        f"mode {info.get('line_mode', '-')}{' steady' if info.get('steady') else ''}"
+        f" boost {boost_val:.0f}{bkup_str}"
+        f"{' OVR' if info.get('override') else ''} trim {trim_val:+d} t{info.get('turn_trim', 0):+.0f} "
+        f"spd {info.get('shift', 0):+d} {perc.proc_ms:.1f}ms {info.get('fps', 0):.0f}fps",
+        (8, 46), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1, cv2.LINE_AA,
     )
     bar_c = w // 2
-    cv2.rectangle(foot, (bar_c - 100, 26), (bar_c + 100, 36), (60, 60, 60), -1)
+    cv2.rectangle(foot, (bar_c - 100, 44), (bar_c + 100, 54), (60, 60, 60), -1)
     straight = CENTER + int(trim_val)
     off = int((cmd.steering - straight) / float(STEER_LOCK_TICKS) * 100)
-    cv2.rectangle(foot, (bar_c, 26), (bar_c + off, 36), (0, 200, 255), -1)
-    cv2.putText(foot, "A arm | X stop | +/- spd | [ ] gain | < > trim | C center | G grid | V line | S steady | O override | B backup 9/0 speed | K calib | M mask | Q quit",
-                (8, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (230, 230, 230), 1, cv2.LINE_AA)
+    cv2.rectangle(foot, (bar_c, 44), (bar_c + off, 54), (0, 200, 255), -1)
+    cv2.putText(
+        foot,
+        "A(1) arm | X(2) stop | V(3) line | -(4)/=(5) spd | S(6) steady | [(7) ](8) gain | K(9) calib | 9(10)/0(11) rev | B(12) bkup",
+        (8, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (235, 235, 235), 1, cv2.LINE_AA,
+    )
+    cv2.putText(
+        foot,
+        "T boost (0/2/4/6) | < > trim | C center | N rst gain | G grid | O override | M mask | R rec | P snap | Q quit",
+        (8, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (195, 195, 195), 1, cv2.LINE_AA,
+    )
     return np.vstack([head, view, foot])
 
 
@@ -2136,6 +2100,18 @@ def run(args: argparse.Namespace) -> None:
         controller.arm(0.0)
     grid = False
     show_mask = False
+    minimap = Minimap(
+        period=P,
+        road_half_width=ROAD_HALF_WIDTH,
+        lookahead=LOOKAHEAD,
+        recover_range=RECOVER_RANGE,
+        center_steer=CENTER,
+        steer_lock_ticks=STEER_LOCK_TICKS,
+        throttle_stop=THROTTLE_STOP,
+        window_name=MINIMAP_WINDOW_NAME,
+        mode_label="Black Dashes",
+        show_paint_feedback=False,
+    )
     writer = None
     log_file = None
     log_writer = None
@@ -2245,6 +2221,10 @@ def run(args: argparse.Namespace) -> None:
             elif key in (ord("s"), ord("S")):
                 controller.steady_speed = not controller.steady_speed
                 print("Steady speed in turns:", "ON" if controller.steady_speed else "OFF")
+            elif key in (ord("t"), ord("T")):
+                next_levels = [v for v in TURN_BOOST_LEVELS if v > controller.turn_boost]
+                controller.turn_boost = float(next_levels[0] if next_levels else TURN_BOOST_LEVELS[0])
+                print(f"Turn boost: {controller.turn_boost:.0f} (levels: {'/'.join(map(str, TURN_BOOST_LEVELS))})")
             elif key in (ord("o"), ord("O")):
                 controller.steer_override = not controller.steer_override
                 print(f"Steering override ({STEER_OVERRIDE_TICKS} ticks):", "ON" if controller.steer_override else "OFF",
@@ -2311,6 +2291,7 @@ def run(args: argparse.Namespace) -> None:
                 "turn_trim": controller.turn_trim,
                 "line_mode": finder.line_mode,
                 "steady": controller.steady_speed,
+                "turn_boost": controller.turn_boost,
                 "backup": controller.backup_enabled,
                 "backup_speed": controller.backup_speed,
                 "override": controller.steer_override,
@@ -2319,6 +2300,7 @@ def run(args: argparse.Namespace) -> None:
                 "fps": fps,
             }
             view = draw_view(perc, cmd, info, grid, show_mask)
+            minimap.update(perc, cmd, info, now, show_window=not args.no_window)
             if out_path and writer is None:
                 writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps_src if offline else 25.0,
                                          (view.shape[1], view.shape[0]))
@@ -2339,6 +2321,7 @@ def run(args: argparse.Namespace) -> None:
                 writer.release()
             if log_file is not None:
                 log_file.close()
+            minimap.finish(show_summary_window=not args.no_window)
             cv2.destroyAllWindows()
 
 
