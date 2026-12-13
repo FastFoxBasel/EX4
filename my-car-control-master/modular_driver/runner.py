@@ -41,7 +41,7 @@ from .hardware import SafeSender
 from .models import Command
 from .perception_auto import AdaptiveDashFinder, MatColorScanner
 from .perception_base import BaseDashFinder
-from beginner_car_control import CarController
+from .beginner_car_control import CarController
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,15 @@ class DriverVariant:
     show_paint_feedback: bool
     cli_description: str
     auto_color: bool = False
+    default_gain: float | None = None
+    default_turn_boost: float | None = None
+    default_speed_shift: int | None = None
+    default_trim: int | None = None
+    default_line_mode: str | None = None
+    default_backup_enabled: bool | None = None
+    default_backup_speed: int | None = None
+    default_steady_speed: bool | None = None
+    default_flex_dashes: bool | None = None
 
 
 def run(args: argparse.Namespace, variant: DriverVariant) -> None:
@@ -78,9 +87,16 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         car.stop_and_center()
     sender = SafeSender(car)
 
+    default_gain = variant.default_gain if variant.default_gain is not None else STEER_GAIN
+    default_trim = variant.default_trim if variant.default_trim is not None else DEFAULT_TRIM
+    default_line = variant.default_line_mode if variant.default_line_mode is not None else LINE_MODE
+    default_steady = variant.default_steady_speed if variant.default_steady_speed is not None else STEADY_SPEED
+    default_backup = variant.default_backup_enabled if variant.default_backup_enabled is not None else BACKUP_ENABLED
+    default_flex = variant.default_flex_dashes if variant.default_flex_dashes is not None else False
+
     finder = variant.finder_factory()
-    finder.line_mode = args.line
-    finder.flex_dashes = bool(getattr(args, "flex_dashes", False))
+    finder.line_mode = args.line if args.line is not None else default_line
+    finder.flex_dashes = bool(getattr(args, "flex_dashes", False)) or default_flex
     scanner = (
         MatColorScanner(
             confirm_frames=max(1, int(getattr(args, "scan_frames", AUTO_SCAN_CONFIRM_FRAMES))),
@@ -92,23 +108,37 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     if scanner is not None:
         scanner.set_flex_dashes(finder.flex_dashes)
     controller = LapController()
-    controller.steady_speed = args.steady_speed or STEADY_SPEED
+    controller.gain = default_gain
+    controller.manual_trim = default_trim
+    if variant.default_speed_shift is not None:
+        controller.speed_shift = variant.default_speed_shift
+    controller.steady_speed = args.steady_speed or default_steady
     if args.turn_boost is not None:
         controller.turn_boost = max(0.0, args.turn_boost)
-    controller.backup_enabled = BACKUP_ENABLED and not args.no_backup
+    elif variant.default_turn_boost is not None:
+        controller.turn_boost = max(0.0, variant.default_turn_boost)
+    controller.backup_enabled = default_backup and not args.no_backup
+    if variant.default_backup_speed is not None:
+        controller.backup_speed = variant.default_backup_speed
     controller.steer_override = STEER_OVERRIDE or args.steer_override
     if offline and not variant.auto_color:
         controller.arm(0.0)
 
     grid = False
     show_mask = False
+    fullscreen = False
+    last_canvas_size: tuple[int, int] | None = None
+    if not args.no_window:
+        cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(variant.window_name, 1080, 820)
     minimap = create_minimap(
-        window_name=variant.minimap_window_name,
+        window_name=variant.window_name,
         mode_label=variant.mode_label,
         show_paint_feedback=variant.show_paint_feedback,
     )
 
     writer = None
+    writer_size: tuple[int, int] | None = None
     log_file = None
     log_writer = None
     log_path = args.log
@@ -218,7 +248,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 controller.backup_speed = levels[max(0, min(len(levels) - 1, k))]
                 print(f"Reverse speed: {controller.backup_speed}x (throttle {controller.reverse_throttle()})")
             elif key in (ord("n"), ord("N")):
-                controller.gain = STEER_GAIN
+                controller.gain = default_gain
                 print(f"Gain reset to default: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%})")
             elif key in (ord(","), ord("<")):
                 controller.manual_trim -= 2
@@ -227,8 +257,8 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 controller.manual_trim += 2
                 print(f"Manual turn trim: {controller.manual_trim:+d} (steer right)")
             elif key in (ord("c"), ord("C")):
-                controller.manual_trim = DEFAULT_TRIM
-                print(f"Manual turn trim reset to {DEFAULT_TRIM:+d}")
+                controller.manual_trim = default_trim
+                print(f"Manual turn trim reset to {default_trim:+d}")
             elif key in (ord("b"), ord("B")):
                 controller.backup_enabled = not controller.backup_enabled
                 print("Back-up (three-point turn):", "ON" if controller.backup_enabled else "OFF")
@@ -256,6 +286,14 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 if scanner is not None:
                     scanner.set_flex_dashes(finder.flex_dashes)
                 print("Flexible dash lengths/spacing:", "ON" if finder.flex_dashes else "OFF")
+            elif key in (ord("z"), ord("Z")) and not args.no_window:
+                fullscreen = not fullscreen
+                cv2.setWindowProperty(
+                    variant.window_name,
+                    cv2.WND_PROP_FULLSCREEN,
+                    cv2.WINDOW_FULLSCREEN if fullscreen else cv2.WINDOW_NORMAL,
+                )
+                print("Fullscreen:", "ON" if fullscreen else "OFF")
             elif key in (ord("g"), ord("G")):
                 grid = not grid
             elif key in (ord("k"), ord("K")) and perc is not None:
@@ -282,12 +320,13 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     os.makedirs("logs", exist_ok=True)
                     out_path = os.path.join("logs", f"mat_drive_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
                     print("Recording to", out_path)
+                    writer_size = (view.shape[1], view.shape[0])
                     writer = cv2.VideoWriter(
-                        out_path, cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (view.shape[1], view.shape[0])
+                        out_path, cv2.VideoWriter_fourcc(*"mp4v"), 25.0, writer_size
                     )
                 else:
                     writer.release()
-                    writer, out_path = None, None
+                    writer, writer_size, out_path = None, None, None
                     print("Recording stopped")
 
             scan_progress = None
@@ -366,17 +405,41 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "scan_progress": scan_progress,
                 "flex_dashes": finder.flex_dashes,
             }
-            view = draw_view(perc, cmd, info, grid, show_mask)
-            minimap.update(perc, cmd, info, now, show_window=not args.no_window)
+            minimap.record_metrics(perc, cmd, info, now)
+            canvas_size: tuple[int, int] | None = None
+            if not args.no_window:
+                try:
+                    _, _, win_w, win_h = cv2.getWindowImageRect(variant.window_name)
+                    if win_w >= 480 and win_h >= 360:
+                        canvas_size = (int(win_w), int(win_h))
+                        last_canvas_size = canvas_size
+                except cv2.error:
+                    canvas_size = last_canvas_size
+            view = draw_view(
+                perc,
+                cmd,
+                info,
+                grid,
+                show_mask,
+                minimap=minimap,
+                now=now,
+                canvas_size=canvas_size,
+            )
             if out_path and writer is None:
+                writer_size = (view.shape[1], view.shape[0])
                 writer = cv2.VideoWriter(
                     out_path,
                     cv2.VideoWriter_fourcc(*"mp4v"),
                     fps_src if offline else 25.0,
-                    (view.shape[1], view.shape[0]),
+                    writer_size,
                 )
             if writer is not None:
-                writer.write(view)
+                frame_out = (
+                    cv2.resize(view, writer_size, interpolation=cv2.INTER_AREA)
+                    if writer_size is not None and (view.shape[1], view.shape[0]) != writer_size
+                    else view
+                )
+                writer.write(frame_out)
             if not args.no_window:
                 cv2.imshow(variant.window_name, view)
     finally:
@@ -392,7 +455,11 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 writer.release()
             if log_file is not None:
                 log_file.close()
-            minimap.finish(show_summary_window=not args.no_window)
+            minimap.finish(
+                show_summary_window=not args.no_window,
+                target_window_name=variant.window_name if not args.no_window else None,
+                target_size=last_canvas_size,
+            )
             cv2.destroyAllWindows()
 
 
@@ -455,7 +522,7 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
                    help="never slow down for turns (S toggles it while driving)")
     p.add_argument("--turn-boost", type=float, default=None, metavar="N",
                    help=f"extra throttle steps at full lock (default {TURN_BOOST}; 0 = off)")
-    p.add_argument("--line", choices=LINE_MODES, default=LINE_MODE,
+    p.add_argument("--line", choices=LINE_MODES, default=None,
                    help="racing line: racing (outside then inside curb), inside (inside curb only), off")
     p.add_argument("--latency-test", action="store_true",
                    help="measure the camera delay with an on-screen clock (never drives)")
