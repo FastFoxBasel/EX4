@@ -71,7 +71,7 @@ from .config import (
     TURN_TRIM_TICKS,
 )
 from .models import Command, Dash, Perception
-from beginner_car_control import clamp
+from .beginner_car_control import clamp
 
 
 class LapController:

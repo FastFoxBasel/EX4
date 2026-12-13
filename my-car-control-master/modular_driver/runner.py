@@ -41,7 +41,7 @@ from .hardware import SafeSender
 from .models import Command
 from .perception_auto import AdaptiveDashFinder, MatColorScanner
 from .perception_base import BaseDashFinder
-from beginner_car_control import CarController
+from .beginner_car_control import CarController
 
 
 @dataclass(frozen=True)

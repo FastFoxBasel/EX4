@@ -19,7 +19,7 @@ from .config import (
     TURN_BOOST,
 )
 from .models import Command, Perception
-from minimap import Minimap
+from .minimap import Minimap
 
 
 def create_minimap(
