@@ -36,6 +36,15 @@ AUTO_VARIANT = DriverVariant(
     show_paint_feedback=False,
     cli_description="Auto-detect mat road & dash colours, then follow the centre dashes.",
     auto_color=True,
+    default_gain=224.0,
+    default_turn_boost=4.0,
+    default_speed_shift=4,
+    default_trim=0,
+    default_line_mode="off",
+    default_backup_enabled=True,
+    default_backup_speed=3,
+    default_steady_speed=True,
+    default_flex_dashes=False,
 )
 
 

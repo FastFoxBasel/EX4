@@ -55,6 +55,15 @@ class DriverVariant:
     show_paint_feedback: bool
     cli_description: str
     auto_color: bool = False
+    default_gain: float | None = None
+    default_turn_boost: float | None = None
+    default_speed_shift: int | None = None
+    default_trim: int | None = None
+    default_line_mode: str | None = None
+    default_backup_enabled: bool | None = None
+    default_backup_speed: int | None = None
+    default_steady_speed: bool | None = None
+    default_flex_dashes: bool | None = None
 
 
 def run(args: argparse.Namespace, variant: DriverVariant) -> None:
@@ -78,9 +87,16 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         car.stop_and_center()
     sender = SafeSender(car)
 
+    default_gain = variant.default_gain if variant.default_gain is not None else STEER_GAIN
+    default_trim = variant.default_trim if variant.default_trim is not None else DEFAULT_TRIM
+    default_line = variant.default_line_mode if variant.default_line_mode is not None else LINE_MODE
+    default_steady = variant.default_steady_speed if variant.default_steady_speed is not None else STEADY_SPEED
+    default_backup = variant.default_backup_enabled if variant.default_backup_enabled is not None else BACKUP_ENABLED
+    default_flex = variant.default_flex_dashes if variant.default_flex_dashes is not None else False
+
     finder = variant.finder_factory()
-    finder.line_mode = args.line
-    finder.flex_dashes = bool(getattr(args, "flex_dashes", False))
+    finder.line_mode = args.line if args.line is not None else default_line
+    finder.flex_dashes = bool(getattr(args, "flex_dashes", False)) or default_flex
     scanner = (
         MatColorScanner(
             confirm_frames=max(1, int(getattr(args, "scan_frames", AUTO_SCAN_CONFIRM_FRAMES))),
@@ -92,10 +108,18 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     if scanner is not None:
         scanner.set_flex_dashes(finder.flex_dashes)
     controller = LapController()
-    controller.steady_speed = args.steady_speed or STEADY_SPEED
+    controller.gain = default_gain
+    controller.manual_trim = default_trim
+    if variant.default_speed_shift is not None:
+        controller.speed_shift = variant.default_speed_shift
+    controller.steady_speed = args.steady_speed or default_steady
     if args.turn_boost is not None:
         controller.turn_boost = max(0.0, args.turn_boost)
-    controller.backup_enabled = BACKUP_ENABLED and not args.no_backup
+    elif variant.default_turn_boost is not None:
+        controller.turn_boost = max(0.0, variant.default_turn_boost)
+    controller.backup_enabled = default_backup and not args.no_backup
+    if variant.default_backup_speed is not None:
+        controller.backup_speed = variant.default_backup_speed
     controller.steer_override = STEER_OVERRIDE or args.steer_override
     if offline and not variant.auto_color:
         controller.arm(0.0)
@@ -224,7 +248,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 controller.backup_speed = levels[max(0, min(len(levels) - 1, k))]
                 print(f"Reverse speed: {controller.backup_speed}x (throttle {controller.reverse_throttle()})")
             elif key in (ord("n"), ord("N")):
-                controller.gain = STEER_GAIN
+                controller.gain = default_gain
                 print(f"Gain reset to default: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%})")
             elif key in (ord(","), ord("<")):
                 controller.manual_trim -= 2
@@ -233,8 +257,8 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 controller.manual_trim += 2
                 print(f"Manual turn trim: {controller.manual_trim:+d} (steer right)")
             elif key in (ord("c"), ord("C")):
-                controller.manual_trim = DEFAULT_TRIM
-                print(f"Manual turn trim reset to {DEFAULT_TRIM:+d}")
+                controller.manual_trim = default_trim
+                print(f"Manual turn trim reset to {default_trim:+d}")
             elif key in (ord("b"), ord("B")):
                 controller.backup_enabled = not controller.backup_enabled
                 print("Back-up (three-point turn):", "ON" if controller.backup_enabled else "OFF")
@@ -498,7 +522,7 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
                    help="never slow down for turns (S toggles it while driving)")
     p.add_argument("--turn-boost", type=float, default=None, metavar="N",
                    help=f"extra throttle steps at full lock (default {TURN_BOOST}; 0 = off)")
-    p.add_argument("--line", choices=LINE_MODES, default=LINE_MODE,
+    p.add_argument("--line", choices=LINE_MODES, default=None,
                    help="racing line: racing (outside then inside curb), inside (inside curb only), off")
     p.add_argument("--latency-test", action="store_true",
                    help="measure the camera delay with an on-screen clock (never drives)")
