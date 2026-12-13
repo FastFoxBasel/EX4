@@ -102,13 +102,19 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
 
     grid = False
     show_mask = False
+    fullscreen = False
+    last_canvas_size: tuple[int, int] | None = None
+    if not args.no_window:
+        cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(variant.window_name, 1080, 820)
     minimap = create_minimap(
-        window_name=variant.minimap_window_name,
+        window_name=variant.window_name,
         mode_label=variant.mode_label,
         show_paint_feedback=variant.show_paint_feedback,
     )
 
     writer = None
+    writer_size: tuple[int, int] | None = None
     log_file = None
     log_writer = None
     log_path = args.log
@@ -256,6 +262,14 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 if scanner is not None:
                     scanner.set_flex_dashes(finder.flex_dashes)
                 print("Flexible dash lengths/spacing:", "ON" if finder.flex_dashes else "OFF")
+            elif key in (ord("z"), ord("Z")) and not args.no_window:
+                fullscreen = not fullscreen
+                cv2.setWindowProperty(
+                    variant.window_name,
+                    cv2.WND_PROP_FULLSCREEN,
+                    cv2.WINDOW_FULLSCREEN if fullscreen else cv2.WINDOW_NORMAL,
+                )
+                print("Fullscreen:", "ON" if fullscreen else "OFF")
             elif key in (ord("g"), ord("G")):
                 grid = not grid
             elif key in (ord("k"), ord("K")) and perc is not None:
@@ -282,12 +296,13 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     os.makedirs("logs", exist_ok=True)
                     out_path = os.path.join("logs", f"mat_drive_{time.strftime('%Y%m%d_%H%M%S')}.mp4")
                     print("Recording to", out_path)
+                    writer_size = (view.shape[1], view.shape[0])
                     writer = cv2.VideoWriter(
-                        out_path, cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (view.shape[1], view.shape[0])
+                        out_path, cv2.VideoWriter_fourcc(*"mp4v"), 25.0, writer_size
                     )
                 else:
                     writer.release()
-                    writer, out_path = None, None
+                    writer, writer_size, out_path = None, None, None
                     print("Recording stopped")
 
             scan_progress = None
@@ -366,17 +381,41 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "scan_progress": scan_progress,
                 "flex_dashes": finder.flex_dashes,
             }
-            view = draw_view(perc, cmd, info, grid, show_mask)
-            minimap.update(perc, cmd, info, now, show_window=not args.no_window)
+            minimap.record_metrics(perc, cmd, info, now)
+            canvas_size: tuple[int, int] | None = None
+            if not args.no_window:
+                try:
+                    _, _, win_w, win_h = cv2.getWindowImageRect(variant.window_name)
+                    if win_w >= 480 and win_h >= 360:
+                        canvas_size = (int(win_w), int(win_h))
+                        last_canvas_size = canvas_size
+                except cv2.error:
+                    canvas_size = last_canvas_size
+            view = draw_view(
+                perc,
+                cmd,
+                info,
+                grid,
+                show_mask,
+                minimap=minimap,
+                now=now,
+                canvas_size=canvas_size,
+            )
             if out_path and writer is None:
+                writer_size = (view.shape[1], view.shape[0])
                 writer = cv2.VideoWriter(
                     out_path,
                     cv2.VideoWriter_fourcc(*"mp4v"),
                     fps_src if offline else 25.0,
-                    (view.shape[1], view.shape[0]),
+                    writer_size,
                 )
             if writer is not None:
-                writer.write(view)
+                frame_out = (
+                    cv2.resize(view, writer_size, interpolation=cv2.INTER_AREA)
+                    if writer_size is not None and (view.shape[1], view.shape[0]) != writer_size
+                    else view
+                )
+                writer.write(frame_out)
             if not args.no_window:
                 cv2.imshow(variant.window_name, view)
     finally:
@@ -392,7 +431,11 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 writer.release()
             if log_file is not None:
                 log_file.close()
-            minimap.finish(show_summary_window=not args.no_window)
+            minimap.finish(
+                show_summary_window=not args.no_window,
+                target_window_name=variant.window_name if not args.no_window else None,
+                target_size=last_canvas_size,
+            )
             cv2.destroyAllWindows()
 
 
