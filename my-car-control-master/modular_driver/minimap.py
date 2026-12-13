@@ -19,30 +19,30 @@ import cv2
 import numpy as np
 
 
-# Visual colour palette (BGR)
-BG_CANVAS = (24, 20, 18)
-BG_HEADER = (18, 14, 12)
-BG_MAP = (30, 25, 22)
-BG_ROAD = (40, 34, 30)
-BG_CARD = (36, 30, 26)
-BORDER_SUBTLE = (74, 62, 56)
-BORDER_STRONG = (120, 104, 95)
+# Visual colour palette (BGR) — true black / graphite instrument ramp
+BG_CANVAS = (6, 6, 7)
+BG_HEADER = (9, 9, 11)
+BG_MAP = (10, 10, 12)
+BG_ROAD = (20, 20, 24)
+BG_CARD = (16, 16, 19)
+BORDER_SUBTLE = (36, 36, 42)
+BORDER_STRONG = (58, 58, 66)
 
-TEXT_PRIMARY = (246, 242, 240)
-TEXT_MUTED = (184, 172, 165)
-TEXT_DIM = (134, 122, 115)
+TEXT_PRIMARY = (240, 240, 244)
+TEXT_MUTED = (164, 164, 174)
+TEXT_DIM = (104, 104, 114)
 
 STATE_COLOURS: dict[str, tuple[int, int, int]] = {
-    "TRACK": (70, 235, 95),
-    "COAST": (0, 220, 255),
-    "SEEK": (245, 225, 60),
-    "RECOVER": (235, 70, 235),
-    "SEARCH": (30, 155, 255),
-    "BACKUP": (20, 115, 255),
-    "LOST": (60, 60, 245),
-    "NO FRAME": (60, 60, 245),
-    "DISARMED": (185, 190, 200),
-    "SCANNING": (0, 215, 255),
+    "TRACK": (115, 220, 125),
+    "COAST": (70, 195, 235),
+    "SEEK": (210, 195, 85),
+    "RECOVER": (210, 130, 215),
+    "SEARCH": (70, 150, 235),
+    "BACKUP": (65, 120, 235),
+    "LOST": (85, 85, 230),
+    "NO FRAME": (85, 85, 230),
+    "DISARMED": (140, 140, 150),
+    "SCANNING": (70, 195, 235),
 }
 
 LOST_STATES = frozenset({"COAST", "SEEK", "RECOVER", "SEARCH", "BACKUP", "LOST"})
@@ -485,6 +485,204 @@ class Minimap:
             1,
             cv2.LINE_AA,
         )
+
+    def draw_embedded_map(
+        self,
+        roi: np.ndarray,
+        perc: Any,
+        cmd: Any,
+        info: dict[str, Any],
+        now: float,
+    ) -> None:
+        """Draw the 2D bird's-eye map into an arbitrary-sized ROI for unified layouts."""
+        h, w = roi.shape[:2]
+        roi[:] = BG_MAP
+        if h < 48 or w < 120:
+            return
+
+        p = self.period
+        z_span = 5.0 * p
+        pad_top = 16
+        pad_bot = 20
+        usable_h = max(40, h - pad_top - pad_bot)
+        scale = usable_h / z_span
+        origin_x = w * 0.5
+        origin_y = h - pad_bot
+
+        def px(X: float, Z: float) -> tuple[int, int]:
+            return int(round(origin_x + X * scale)), int(round(origin_y - Z * scale))
+
+        # Road corridor shading
+        left_edge_x = px(-self.road_half_width, 0.0)[0]
+        right_edge_x = px(self.road_half_width, 0.0)[0]
+        cv2.rectangle(roi, (left_edge_x, 0), (right_edge_x, h - 1), BG_ROAD, -1)
+
+        # Horizontal period grid lines (1P..5P)
+        for k in range(1, 6):
+            gy = px(0.0, k * p)[1]
+            if 0 <= gy < h:
+                cv2.line(roi, (0, gy), (w - 1, gy), (26, 26, 30), 1)
+                cv2.putText(
+                    roi,
+                    f"{k}P",
+                    (12, max(12, gy - 4)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.35,
+                    TEXT_DIM,
+                    1,
+                    cv2.LINE_AA,
+                )
+
+        # Road edge hairlines and center axis
+        for x_edge, label in ((-self.road_half_width, "L edge"), (self.road_half_width, "R edge")):
+            ex = px(x_edge, 0.0)[0]
+            cv2.line(roi, (ex, 0), (ex, h - 1), (56, 44, 44), 1)
+            cv2.putText(
+                roi,
+                label,
+                (ex + (6 if x_edge < 0 else -44), h - 6),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.34,
+                TEXT_DIM,
+                1,
+                cv2.LINE_AA,
+            )
+        cx = int(round(origin_x))
+        cv2.line(roi, (cx, 0), (cx, h - 1), (32, 32, 38), 1)
+
+        # Recover & Lookahead arcs
+        car_pt = px(0.0, 0.0)
+        rec_r = int(round(self.recover_range * scale))
+        if rec_r > 4:
+            cv2.ellipse(roi, car_pt, (rec_r, rec_r), 0, 180, 360, (78, 46, 82), 1, cv2.LINE_AA)
+            cv2.putText(
+                roi,
+                "Rec",
+                (car_pt[0] - rec_r + 4, car_pt[1] - 4),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.34,
+                (125, 86, 130),
+                1,
+                cv2.LINE_AA,
+            )
+        la_r = int(round(self.lookahead * scale))
+        if la_r > 4:
+            cv2.ellipse(roi, car_pt, (la_r, la_r), 0, 180, 360, (54, 58, 68), 1, cv2.LINE_AA)
+            cv2.putText(
+                roi,
+                "La",
+                (car_pt[0] + int(la_r * 0.72), car_pt[1] - int(la_r * 0.68)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.34,
+                TEXT_DIM,
+                1,
+                cv2.LINE_AA,
+            )
+
+        # Predicted pursuit curvature arc
+        if perc is not None and perc.target is not None:
+            k_curv = float(perc.curvature)
+            arc_len = min(self.lookahead * 1.15, math.hypot(perc.target[0], perc.target[1]) + 0.3 * p)
+            arc_pts = []
+            steps = 24
+            for i in range(steps + 1):
+                s = arc_len * (i / steps)
+                if abs(k_curv) < 1e-3:
+                    ax, az = 0.0, s
+                else:
+                    ang = s * k_curv
+                    ax = (1.0 - math.cos(ang)) / k_curv
+                    az = math.sin(ang) / k_curv
+                arc_pts.append(px(ax, az))
+            if len(arc_pts) >= 2:
+                cv2.polylines(roi, [np.array(arc_pts, np.int32)], False, (235, 180, 70), 2, cv2.LINE_AA)
+
+        if perc is not None:
+            chain_ids = {id(d) for d in perc.chain}
+            for d in perc.dashes:
+                if id(d) in chain_ids:
+                    continue
+                pt = px(d.X, d.Z)
+                if getattr(d, "reachable", True):
+                    cv2.circle(roi, pt, 4, (70, 195, 235), -1, cv2.LINE_AA)
+                else:
+                    cv2.circle(roi, pt, 4, (92, 92, 100), 1, cv2.LINE_AA)
+                    cv2.drawMarker(roi, pt, (92, 92, 100), cv2.MARKER_TILTED_CROSS, 6, 1)
+
+            if len(perc.path) >= 2:
+                pts = np.array([px(float(pt[0]), float(pt[1])) for pt in perc.path], np.int32)
+                cv2.polylines(roi, [pts], False, (115, 220, 125), 2, cv2.LINE_AA)
+
+            for d in perc.chain:
+                pt = px(d.X, d.Z)
+                if getattr(d, "oriented", False):
+                    tick = 0.28 * p
+                    p1 = px(d.X - d.ux * tick, d.Z - d.uz * tick)
+                    p2 = px(d.X + d.ux * tick, d.Z + d.uz * tick)
+                    cv2.line(roi, p1, p2, (190, 240, 195), 2, cv2.LINE_AA)
+                cv2.circle(roi, pt, 5, (115, 220, 125), -1, cv2.LINE_AA)
+                cv2.circle(roi, pt, 5, (230, 240, 232), 1, cv2.LINE_AA)
+
+            if perc.target is not None:
+                tgt_pt = px(float(perc.target[0]), float(perc.target[1]))
+                cv2.line(roi, car_pt, tgt_pt, (70, 70, 175), 1, cv2.LINE_AA)
+                cv2.drawMarker(roi, tgt_pt, (85, 85, 235), cv2.MARKER_CROSS, 16, 2, cv2.LINE_AA)
+                tx_p = perc.target[0] / p
+                tz_p = perc.target[1] / p
+                label = f"({tx_p:+.1f}P, {tz_p:.1f}P)"
+                lx = min(max(8, tgt_pt[0] + 10), w - 104)
+                ly = min(max(16, tgt_pt[1] - 6), h - 8)
+                cv2.putText(roi, label, (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.36, (130, 130, 235), 1, cv2.LINE_AA)
+
+        # Car icon + live steering needle
+        trim_val = int(info.get("trim", 0))
+        straight = self.center_steer + trim_val
+        steer_norm = float(np.clip((int(cmd.steering) - straight) / float(self.steer_lock_ticks), -1.0, 1.0))
+        steer_ang = steer_norm * math.radians(40.0)
+        needle_len = 0.72 * p
+        needle_tip = px(math.sin(steer_ang) * needle_len, math.cos(steer_ang) * needle_len)
+        cv2.arrowedLine(roi, car_pt, needle_tip, (235, 180, 70), 2, cv2.LINE_AA, tipLength=0.28)
+        car_poly = np.array(
+            [px(-0.24 * p, -0.05 * p), px(0.24 * p, -0.05 * p), px(0.0, 0.44 * p)],
+            np.int32,
+        )
+        cv2.fillPoly(roi, [car_poly], (238, 238, 242))
+        cv2.polylines(roi, [car_poly], True, (24, 24, 28), 1, cv2.LINE_AA)
+
+        # Quiet top-left inline legend (4px grid)
+        legend_items = [
+            ((115, 220, 125), "Path"),
+            ((70, 195, 235), "Dash"),
+            ((85, 85, 235), "Target"),
+            ((235, 180, 70), "Arc"),
+        ]
+        lx = 12
+        ly = 16
+        cv2.putText(roi, "2D map", (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.40, TEXT_PRIMARY, 1, cv2.LINE_AA)
+        lx += 60
+        for col, name in legend_items:
+            cv2.circle(roi, (lx + 3, ly - 4), 3, col, -1, cv2.LINE_AA)
+            cv2.putText(roi, name, (lx + 10, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.35, TEXT_MUTED, 1, cv2.LINE_AA)
+            (tw, _), _ = cv2.getTextSize(name, cv2.FONT_HERSHEY_SIMPLEX, 0.35, 1)
+            lx += tw + 20
+
+        # Quiet top-right live feedback & run-health summary
+        tag, fb_msg, accent = self._live_feedback(perc, cmd, info, now)
+        track_frames = self.state_counts.get("TRACK", 0)
+        track_pct = (100.0 * track_frames / self.armed_frames) if self.armed_frames > 0 else 0.0
+        n_chain = perc.n_chain if perc is not None else 0
+        n_dashes = len(perc.dashes) if perc is not None else 0
+        stat_str = f"Dashes {n_chain}/{n_dashes}   Track {track_pct:4.0f}%   Losses {self.loss_episodes}"
+        (sw, _), _ = cv2.getTextSize(stat_str, cv2.FONT_HERSHEY_SIMPLEX, 0.37, 1)
+        cv2.putText(roi, stat_str, (max(12, w - sw - 12), 16), cv2.FONT_HERSHEY_SIMPLEX, 0.37, TEXT_MUTED, 1, cv2.LINE_AA)
+
+        # Compact single-line live feedback pill at bottom-right
+        fb_short = fb_msg if len(fb_msg) <= 58 else fb_msg[:55] + "..."
+        (fw, _), _ = cv2.getTextSize(fb_short, cv2.FONT_HERSHEY_SIMPLEX, 0.35, 1)
+        fx0 = max(12, w - fw - 28)
+        if fx0 > right_edge_x + 8 or w < 640:
+            cv2.circle(roi, (fx0 + 6, h - 12), 3, accent, -1, cv2.LINE_AA)
+            cv2.putText(roi, fb_short, (fx0 + 14, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.35, TEXT_MUTED, 1, cv2.LINE_AA)
 
     def _draw_map(
         self,
@@ -1306,7 +1504,13 @@ class Minimap:
         )
         return canvas
 
-    def finish(self, *, show_summary_window: bool = True) -> str:
+    def finish(
+        self,
+        *,
+        show_summary_window: bool = True,
+        target_window_name: str | None = None,
+        target_size: tuple[int, int] | None = None,
+    ) -> str:
         """Print post-run feedback and optionally show the post-run summary window."""
         data = self.build_summary_data()
         report = self.format_console_report(data)
@@ -1315,14 +1519,29 @@ class Minimap:
         if show_summary_window and self.total_frames > 0:
             summary_img = self.render_summary(data)
             self.last_image = summary_img
-            self._show(summary_img)
+            win = target_window_name or self.window_name
+            if target_window_name is not None:
+                if target_size is not None and target_size[0] >= 320 and target_size[1] >= 240:
+                    tw, th = target_size
+                    canvas = np.full((th, tw, 3), BG_CANVAS, np.uint8)
+                    sh, sw = summary_img.shape[:2]
+                    sc = min(tw / float(sw), th / float(sh))
+                    nw, nh = max(1, int(round(sw * sc))), max(1, int(round(sh * sc)))
+                    resized = cv2.resize(summary_img, (nw, nh), interpolation=cv2.INTER_AREA if sc < 1.0 else cv2.INTER_LINEAR)
+                    ox, oy = (tw - nw) // 2, (th - nh) // 2
+                    canvas[oy : oy + nh, ox : ox + nw] = resized
+                    cv2.imshow(win, canvas)
+                else:
+                    cv2.imshow(win, summary_img)
+            else:
+                self._show(summary_img)
             # Wait until the user presses a key or closes the summary window
             while True:
                 key = cv2.waitKey(50) & 0xFF
                 if key != 255:
                     break
                 try:
-                    if cv2.getWindowProperty(self.window_name, cv2.WND_PROP_VISIBLE) < 1:
+                    if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
                         break
                 except cv2.error:
                     break
