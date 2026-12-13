@@ -42,6 +42,7 @@ STATE_COLOURS: dict[str, tuple[int, int, int]] = {
     "LOST": (60, 60, 245),
     "NO FRAME": (60, 60, 245),
     "DISARMED": (185, 190, 200),
+    "SCANNING": (0, 215, 255),
 }
 
 LOST_STATES = frozenset({"COAST", "SEEK", "RECOVER", "SEARCH", "BACKUP", "LOST"})
@@ -185,7 +186,7 @@ class Minimap:
         self.state_counts[state] = self.state_counts.get(state, 0) + 1
         self.state_time[state] = self.state_time.get(state, 0.0) + dt
 
-        armed = state != "DISARMED"
+        armed = state not in ("DISARMED", "SCANNING")
         if armed:
             self.armed_frames += 1
             self.armed_duration += dt
@@ -294,6 +295,12 @@ class Minimap:
     ) -> tuple[str, str, tuple[int, int, int]]:
         """Return (tag, message, accent_bgr) for the live feedback card."""
         state = getattr(cmd, "state", "UNKNOWN")
+        if state == "SCANNING":
+            return (
+                "CALIBRATING",
+                "Scanning road and dash colours ahead. Hold car on path until locked.",
+                STATE_COLOURS["SCANNING"],
+            )
         if state == "DISARMED":
             return (
                 "STANDBY",

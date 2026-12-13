@@ -15,6 +15,7 @@ import numpy as np
 from . import accel
 from .camera import LatestFrame, prepare_frame
 from .config import (
+    AUTO_SCAN_CONFIRM_FRAMES,
     BACKUP_ENABLED,
     BACKUP_SPEED_LEVELS,
     CENTER,
@@ -37,13 +38,15 @@ from .config import (
 from .controller import LapController
 from .display import create_minimap, draw_view
 from .hardware import SafeSender
+from .models import Command
+from .perception_auto import AdaptiveDashFinder, MatColorScanner
 from .perception_base import BaseDashFinder
 from beginner_car_control import CarController
 
 
 @dataclass(frozen=True)
 class DriverVariant:
-    """Configuration bundle distinguishing white-dash and black-dash entry points."""
+    """Configuration bundle distinguishing white-dash, black-dash, and auto-colour entry points."""
 
     finder_factory: Callable[[], BaseDashFinder]
     window_name: str
@@ -51,6 +54,7 @@ class DriverVariant:
     mode_label: str
     show_paint_feedback: bool
     cli_description: str
+    auto_color: bool = False
 
 
 def run(args: argparse.Namespace, variant: DriverVariant) -> None:
@@ -76,13 +80,24 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
 
     finder = variant.finder_factory()
     finder.line_mode = args.line
+    finder.flex_dashes = bool(getattr(args, "flex_dashes", False))
+    scanner = (
+        MatColorScanner(
+            confirm_frames=max(1, int(getattr(args, "scan_frames", AUTO_SCAN_CONFIRM_FRAMES))),
+            forced_polarity=getattr(args, "polarity", "auto"),
+        )
+        if variant.auto_color
+        else None
+    )
+    if scanner is not None:
+        scanner.set_flex_dashes(finder.flex_dashes)
     controller = LapController()
     controller.steady_speed = args.steady_speed or STEADY_SPEED
     if args.turn_boost is not None:
         controller.turn_boost = max(0.0, args.turn_boost)
     controller.backup_enabled = BACKUP_ENABLED and not args.no_backup
     controller.steer_override = STEER_OVERRIDE or args.steer_override
-    if offline:
+    if offline and not variant.auto_color:
         controller.arm(0.0)
 
     grid = False
@@ -109,10 +124,19 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         ])
     out_path = args.out
 
-    print("Mat lap drive ready." + ("  OFFLINE VIDEO TEST" if offline else "  Car is DISARMED."))
-    if not offline:
-        print("Click the video window, then A = arm, X/Space = stop, Q/Esc = quit.")
-        print(f"Throttle straight/curve = {THROTTLE_STRAIGHT}/{THROTTLE_CURVE}; use +/- to change.")
+    if variant.auto_color:
+        print(
+            "Mat lap drive (auto-color) — scanning path in front of car."
+            + ("  OFFLINE VIDEO TEST" if offline else "  Car is DISARMED.")
+        )
+        if not offline:
+            print("Once colours lock: A = arm, D = re-scan colours, X/Space = stop, Q/Esc = quit.")
+            print(f"Throttle straight/curve = {THROTTLE_STRAIGHT}/{THROTTLE_CURVE}; use +/- to change.")
+    else:
+        print("Mat lap drive ready." + ("  OFFLINE VIDEO TEST" if offline else "  Car is DISARMED."))
+        if not offline:
+            print("Click the video window, then A = arm, X/Space = stop, Q/Esc = quit.")
+            print(f"Throttle straight/curve = {THROTTLE_STRAIGHT}/{THROTTLE_CURVE}; use +/- to change.")
 
     last_seq = -1
     last_frame_time = time.monotonic()
@@ -162,7 +186,19 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
             if key in (ord("q"), 27):
                 break
             if key in (ord("a"), ord("A")) and not offline:
-                controller.arm(now)
+                if scanner is not None and not scanner.locked:
+                    print("Still scanning path colours — wait for colour lock before pressing A.")
+                else:
+                    controller.arm(now)
+            elif key in (ord("d"), ord("D")) and scanner is not None:
+                if controller.armed:
+                    print("Disarm first (X/Space) before pressing D to re-scan colours.")
+                else:
+                    scanner.reset()
+                    if isinstance(finder, AdaptiveDashFinder):
+                        finder.clear_profile()
+                    minimap.mode_label = variant.mode_label
+                    print("Re-scanning path colours...")
             elif key in (ord("x"), ord("X"), ord(" ")):
                 controller.disarm()
                 sender.set(CENTER, THROTTLE_STOP)
@@ -215,6 +251,11 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 k = LINE_MODES.index(finder.line_mode)
                 finder.line_mode = LINE_MODES[(k + 1) % len(LINE_MODES)]
                 print("Line mode:", finder.line_mode)
+            elif key in (ord("f"), ord("F")):
+                finder.flex_dashes = not finder.flex_dashes
+                if scanner is not None:
+                    scanner.set_flex_dashes(finder.flex_dashes)
+                print("Flexible dash lengths/spacing:", "ON" if finder.flex_dashes else "OFF")
             elif key in (ord("g"), ord("G")):
                 grid = not grid
             elif key in (ord("k"), ord("K")) and perc is not None:
@@ -249,10 +290,49 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     writer, out_path = None, None
                     print("Recording stopped")
 
-            finder.turn_hint = controller.turn_hint(now) if controller.armed else 0.0
-            perc = finder.find(frame, want_mask=show_mask)
-            cmd = controller.update(perc, now)
-            sender.set(cmd.steering, cmd.throttle)
+            scan_progress = None
+            if scanner is not None and not scanner.locked:
+                scan = scanner.step(frame, want_mask=show_mask)
+                perc = scan.preview_perc
+                scan_progress = (scan.progress, scan.total)
+                if scan.locked_profile is not None:
+                    prof = scan.locked_profile
+                    if isinstance(finder, AdaptiveDashFinder):
+                        finder.set_profile(prof)
+                    finder.set_horizon(scan.best_horizon)
+                    minimap.mode_label = f"Auto: {prof.short_label}"
+                    print(
+                        f"[AUTO-COLOR] Locked: {prof.short_label} "
+                        f"(road Lab=({prof.road_lab[0]:.0f},{prof.road_lab[1]:.0f},{prof.road_lab[2]:.0f}), "
+                        f"dash Lab=({prof.dash_lab[0]:.0f},{prof.dash_lab[1]:.0f},{prof.dash_lab[2]:.0f}), "
+                        f"sep={prof.color_sep:.1f})"
+                    )
+                    if offline:
+                        print("[AUTO-COLOR] Offline video test: arming now.")
+                        controller.arm(now)
+                    else:
+                        print("[AUTO-COLOR] Ready! Press A to start driving, or D to re-scan.")
+                    cmd = Command(
+                        CENTER,
+                        THROTTLE_STOP,
+                        state="DISARMED",
+                        detail=f"READY [{prof.short_label}] - A to arm, D to rescan",
+                    )
+                else:
+                    cmd = Command(CENTER, THROTTLE_STOP, state="SCANNING", detail=scan.status_text)
+                sender.set(CENTER, THROTTLE_STOP)
+            else:
+                finder.turn_hint = controller.turn_hint(now) if controller.armed else 0.0
+                perc = finder.find(frame, want_mask=show_mask)
+                cmd = controller.update(perc, now)
+                if scanner is not None and scanner.profile is not None and cmd.state == "DISARMED":
+                    cmd = Command(
+                        cmd.steering,
+                        cmd.throttle,
+                        state=cmd.state,
+                        detail=f"READY [{scanner.profile.short_label}] - A to arm, D to rescan",
+                    )
+                sender.set(cmd.steering, cmd.throttle)
 
             frames += 1
             if now - fps_t0 >= 1.0 and not offline:
@@ -281,6 +361,10 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "shift": controller.speed_shift,
                 "age_ms": age_ms,
                 "fps": fps,
+                "auto_color": variant.auto_color,
+                "color_profile": scanner.profile if scanner is not None else None,
+                "scan_progress": scan_progress,
+                "flex_dashes": finder.flex_dashes,
             }
             view = draw_view(perc, cmd, info, grid, show_mask)
             minimap.update(perc, cmd, info, now, show_window=not args.no_window)
@@ -378,6 +462,12 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
     p.add_argument("--gpu", action="store_true",
                    help="run image preprocessing on the GPU via OpenCL (AMD/Intel/NVIDIA); "
                         "falls back to CPU if OpenCL is unavailable")
+    p.add_argument("--flex-dashes", action="store_true",
+                   help="allow variable dash lengths and spacing (F toggles while driving)")
+    p.add_argument("--polarity", choices=("auto", "bright", "dark"), default="auto",
+                   help="auto-color mode only: detect polarity automatically or force bright/dark dashes")
+    p.add_argument("--scan-frames", type=int, default=AUTO_SCAN_CONFIRM_FRAMES, metavar="N",
+                   help=f"auto-color mode only: confirmed frames required to lock colours (default {AUTO_SCAN_CONFIRM_FRAMES})")
     return p.parse_args()
 
 
