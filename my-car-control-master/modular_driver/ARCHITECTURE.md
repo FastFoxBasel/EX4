@@ -43,7 +43,7 @@ flowchart TD
 
     CTRL --> MOD
     CTRL --> CFG
-    CTRL --> BCC["../beginner_car_control.py"]
+    CTRL --> BCC["beginner_car_control.py"]
 
     HW --> CFG
     HW --> BCC
@@ -51,7 +51,7 @@ flowchart TD
     DISP --> CAM
     DISP --> MOD
     DISP --> CFG
-    DISP --> MM["../minimap.py"]
+    DISP --> MM["minimap.py"]
 
     CAM --> CFG
     MOD --> CFG
@@ -118,7 +118,7 @@ flowchart LR
     C -->|Perception| D["LapController.update<br/>(controller.py)"]
     D -->|Command| E["SafeSender.set<br/>(hardware.py)"]
     D -->|Command| F["draw_view<br/>(display.py)"]
-    D -->|Command| G["Minimap.update<br/>(../minimap.py)"]
+    D -->|Command| G["Minimap.update<br/>(minimap.py)"]
     D -.->|turn_hint next frame| C
 ```
 

@@ -5,7 +5,7 @@ import threading
 import time
 
 from .config import CENTER, COMMAND_STALE_SECONDS, HEARTBEAT_SECONDS, THROTTLE_STOP
-from beginner_car_control import CarController
+from .beginner_car_control import CarController
 
 
 class SafeSender:

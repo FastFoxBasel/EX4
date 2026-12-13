@@ -5,17 +5,7 @@ black-dash drivers stay consistent and easy to navigate.
 """
 from __future__ import annotations
 
-import os
-import sys
-
-# Ensure the parent workspace root (which holds beginner_car_control.py and
-# minimap.py) is importable whether invoked as `python modular_driver/drive_white.py`
-# or `python -m modular_driver.drive_white`.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
-
-from beginner_car_control import (  # noqa: E402
+from .beginner_car_control import (
     CENTER,
     RTSP_URL,
     STEERING_MAX,
