@@ -216,6 +216,36 @@ DARK_HI_MARGIN = 110
 ROAD_V_MARGIN = 60
 GAP_ABS_MARGIN = 14.0
 
+# =============================================================================
+# Auto-color perception & pre-drive scanner (CIE Lab)
+# =============================================================================
+AUTO_SCAN_CONFIRM_FRAMES = 10   # confirmed frames needed to lock colors
+AUTO_SCAN_WINDOW = 15           # rolling frame window for confirmation votes
+AUTO_SCAN_MIN_CHAIN = 2         # minimum chained dashes required to count as valid
+AUTO_MIN_COLOR_SEP = 35.0       # minimum Lab distance between road and dash
+AUTO_MAX_DASH_CHROMA = 45.0     # max Lab chroma sqrt((a-128)^2+(b-128)^2) for neutral dashes
+AUTO_ROAD_SCORE_BASE = 40.0     # synthetic V value assigned to road pixels
+AUTO_DASH_SCORE_PEAK = 230.0    # synthetic V value assigned to dash pixels
+AUTO_ORTHO_FREE = 20.0          # orthogonal Lab tolerance before score penalty
+AUTO_ORTHO_PENALTY = 1.2        # score penalty per Lab unit beyond AUTO_ORTHO_FREE
+AUTO_LO_THR = 118.0             # candidate low threshold on normalized score
+AUTO_HI_THR = 162.0             # candidate high threshold on normalized score
+AUTO_GAP_ABS_MARGIN = 14.0      # gap brightness margin on normalized score
+AUTO_ROAD_L_TOL = 45.0          # minimum Lab L tolerance for adaptive _road_fraction
+AUTO_ROAD_AB_TOL = 28.0         # Lab (a, b) chroma tolerance for adaptive _road_fraction
+AUTO_ROAD_SCORE_MAX = 105.0     # max dash-score for a pixel to still count as road
+AUTO_ROAD_DRIFT_MAX = 25.0      # max bounded L drift allowed during driving
+
+# =============================================================================
+# Flexible dash mode (toggleable with 'F' for variable dash lengths/spacing)
+# =============================================================================
+FLEX_DASHES = False             # default OFF (strict fixed-length/period mode)
+FLEX_LEN_MIN_SCALE = 0.40       # scale applied to DASH_LEN_MIN in flex mode
+FLEX_LEN_MAX_SCALE = 2.50       # scale applied to DASH_LEN_MAX in flex mode
+FLEX_SIZE_MIN_SCALE = 0.50      # scale applied to SIZE_MIN_FRACTION in flex mode
+FLEX_DIST_MIN = 0.35            # min link distance in units of P
+FLEX_DIST_MAX = 2.80            # max link distance in units of P
+
 __all__ = [
     "CENTER",
     "RTSP_URL",
@@ -365,4 +395,26 @@ __all__ = [
     "DARK_HI_MARGIN",
     "ROAD_V_MARGIN",
     "GAP_ABS_MARGIN",
+    "AUTO_SCAN_CONFIRM_FRAMES",
+    "AUTO_SCAN_WINDOW",
+    "AUTO_SCAN_MIN_CHAIN",
+    "AUTO_MIN_COLOR_SEP",
+    "AUTO_MAX_DASH_CHROMA",
+    "AUTO_ROAD_SCORE_BASE",
+    "AUTO_DASH_SCORE_PEAK",
+    "AUTO_ORTHO_FREE",
+    "AUTO_ORTHO_PENALTY",
+    "AUTO_LO_THR",
+    "AUTO_HI_THR",
+    "AUTO_GAP_ABS_MARGIN",
+    "AUTO_ROAD_L_TOL",
+    "AUTO_ROAD_AB_TOL",
+    "AUTO_ROAD_SCORE_MAX",
+    "AUTO_ROAD_DRIFT_MAX",
+    "FLEX_DASHES",
+    "FLEX_LEN_MIN_SCALE",
+    "FLEX_LEN_MAX_SCALE",
+    "FLEX_SIZE_MIN_SCALE",
+    "FLEX_DIST_MIN",
+    "FLEX_DIST_MAX",
 ]

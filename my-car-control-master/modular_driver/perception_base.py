@@ -27,6 +27,12 @@ from .config import (
     FIRST_LINK_MAX_DEG,
     FIRST_LINK_TOL,
     FIRST_LINK_TURN_DEG,
+    FLEX_DASHES,
+    FLEX_DIST_MAX,
+    FLEX_DIST_MIN,
+    FLEX_LEN_MAX_SCALE,
+    FLEX_LEN_MIN_SCALE,
+    FLEX_SIZE_MIN_SCALE,
     GAP_REL_MAX,
     GAP_SIDE_OFFSET,
     HORIZON_FRACTION,
@@ -99,6 +105,7 @@ class BaseDashFinder:
         self._free = 0.0
         self.line_mode = LINE_MODE
         self.turn_hint = 0.0
+        self.flex_dashes = FLEX_DASHES
 
     # -------------------------------------------------------- variant hooks
     def _prepare_detection_image(self, work: np.ndarray) -> np.ndarray:
@@ -123,10 +130,11 @@ class BaseDashFinder:
         raise NotImplementedError
 
     # --------------------------------------------------------- quality & API
-    @staticmethod
-    def _chain_quality(chain: list[Dash]) -> float:
-        """More dashes, evenly spaced, about one nominal period apart = better."""
+    def _chain_quality(self, chain: list[Dash]) -> float:
+        """More dashes, evenly spaced (or smoothly aligned in flex mode) = better."""
         if len(chain) < 2:
+            return float(len(chain))
+        if self.flex_dashes:
             return float(len(chain))
         sp = []
         for a, b in zip(chain, chain[1:]):
@@ -364,31 +372,34 @@ class BaseDashFinder:
 
             if not bottom:
                 expected = DASH_AREA * cam.f * cam.f / max(mz, 0.3 * P) ** 3
-                if area < SIZE_MIN_FRACTION * expected:
+                min_frac = SIZE_MIN_FRACTION * (FLEX_SIZE_MIN_SCALE if self.flex_dashes else 1.0)
+                if area < min_frac * expected:
                     drop("small")
                     continue
 
             row_depth = mz * mz / cam.f
             col_width = mz / cam.f
+            len_min = DASH_LEN_MIN * (FLEX_LEN_MIN_SCALE if self.flex_dashes else 1.0)
+            len_max = DASH_LEN_MAX * (FLEX_LEN_MAX_SCALE if self.flex_dashes else 1.0)
             oriented = False
             if mz <= SHAPE_RANGE or area >= 25:
                 if area < 12:
                     drop("tiny")
                     continue
-                if length > DASH_LEN_MAX * P + row_depth:
+                if length > len_max * P + row_depth:
                     drop("long")
                     continue
                 if thick > DASH_THICK_MAX * P + 2.0 * col_width:
                     drop("thick")
                     continue
-                if not bottom and length < DASH_LEN_MIN * P:
+                if not bottom and length < len_min * P:
                     drop("short")
                     continue
                 if elong < (1.15 if bottom else 1.5):
                     drop("round")
                     continue
                 oriented = True
-            elif length > DASH_LEN_MAX * P + 2.0 * row_depth:
+            elif length > len_max * P + 2.0 * row_depth:
                 drop("long")
                 continue
 
@@ -449,13 +460,20 @@ class BaseDashFinder:
             dist = math.hypot(vx, vz)
             if dist < 1e-6:
                 continue
-            n = max(1, int(round(dist / period)))
-            if n > 2:
-                continue
-            coarse = 1.0 + 0.15 * max(cand.Z / P - 2.0, 0.0)
-            tol = LINK_TOL if prev_dir is not None else FIRST_LINK_TOL
-            if abs(dist - n * period) > tol * period * coarse:
-                continue
+            if self.flex_dashes:
+                if dist < FLEX_DIST_MIN * P or dist > FLEX_DIST_MAX * P:
+                    continue
+                n = max(1, min(4, int(round(dist / P))))
+                step_scale = max(1.0, dist / P)
+            else:
+                n = max(1, int(round(dist / period)))
+                if n > 2:
+                    continue
+                coarse = 1.0 + 0.15 * max(cand.Z / P - 2.0, 0.0)
+                tol = LINK_TOL if prev_dir is not None else FIRST_LINK_TOL
+                if abs(dist - n * period) > tol * period * coarse:
+                    continue
+                step_scale = float(n)
             ux, uz = vx / dist, vz / dist
             if prev_dir is None:
                 bend = signed_angle(0.0, 1.0, ux, uz)
@@ -467,13 +485,13 @@ class BaseDashFinder:
             else:
                 turn = signed_angle(prev_dir[0], prev_dir[1], ux, uz)
                 bend = turn
-                if abs(turn) > link_max * n:
+                if abs(turn) > link_max * step_scale:
                     continue
                 if abs(st["total_turn"] + turn) > math.radians(CHAIN_TURN_MAX_DEG):
                     continue
                 if st["prev_turn"] * turn < 0 and min(abs(st["prev_turn"]), abs(turn)) > math.radians(ZIGZAG_DEG):
                     continue
-                ang_cost = abs(turn) / n
+                ang_cost = abs(turn) / step_scale
             mis = 0.0
             ok = True
             for dd in (cur, cand):
@@ -493,7 +511,11 @@ class BaseDashFinder:
                 self._gap_cache[key] = self._gap_is_road(cur, cand, n)
             if not self._gap_cache[key]:
                 continue
-            cost = 0.8 * abs(dist - n * period) / period + ang_cost + 0.5 * mis + 0.4 * (n - 1)
+            if self.flex_dashes:
+                dist_cost = 0.15 * (dist / P)
+            else:
+                dist_cost = 0.8 * abs(dist - n * period) / period + 0.4 * (n - 1)
+            cost = dist_cost + ang_cost + 0.5 * mis
             out.append((cost, cand, ux, uz, dist, n, turn))
         out.sort(key=lambda o: o[0])
         return out

@@ -129,11 +129,41 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
         "LOST": (0, 0, 255),
         "NO FRAME": (0, 0, 255),
         "DISARMED": (200, 200, 200),
+        "SCANNING": (0, 215, 255),
         "RECOVER": (255, 0, 255),
         "SEEK": (255, 255, 0),
         "BACKUP": (0, 128, 255),
     }.get(cmd.state, (255, 255, 255))
-    cv2.putText(head, f"{cmd.state}  {cmd.detail}"[:92], (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, colour, 1, cv2.LINE_AA)
+    auto_color = bool(info.get("auto_color"))
+    header_limit = 54 if auto_color else 92
+    cv2.putText(head, f"{cmd.state}  {cmd.detail}"[:header_limit], (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, colour, 1, cv2.LINE_AA)
+    if auto_color:
+        profile = info.get("color_profile")
+        if profile is not None:
+            label = profile.short_label
+            (tw, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.44, 1)
+            badge_w = tw + 56
+            bx0 = max(w - badge_w - 8, w // 2 + 80)
+            cv2.rectangle(head, (bx0, 4), (w - 8, 26), (38, 38, 42), -1)
+            cv2.rectangle(head, (bx0, 4), (w - 8, 26), (95, 95, 105), 1)
+            # Road swatch + Dash swatch
+            cv2.rectangle(head, (bx0 + 6, 8), (bx0 + 22, 22), profile.road_bgr, -1)
+            cv2.rectangle(head, (bx0 + 6, 8), (bx0 + 22, 22), (210, 210, 210), 1)
+            cv2.rectangle(head, (bx0 + 26, 8), (bx0 + 42, 22), profile.dash_bgr, -1)
+            cv2.rectangle(head, (bx0 + 26, 8), (bx0 + 42, 22), (210, 210, 210), 1)
+            cv2.putText(head, label, (bx0 + 48, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (240, 240, 240), 1, cv2.LINE_AA)
+        elif info.get("scan_progress") is not None:
+            prog, total = info["scan_progress"]
+            bx0, bx1 = w - 186, w - 8
+            cv2.rectangle(head, (bx0, 4), (bx1, 26), (38, 38, 42), -1)
+            cv2.rectangle(head, (bx0, 4), (bx1, 26), (0, 215, 255), 1)
+            frac = float(np.clip(prog / max(1, total), 0.0, 1.0))
+            bar_x0, bar_x1 = bx0 + 82, bx1 - 6
+            cv2.rectangle(head, (bar_x0, 10), (bar_x1, 20), (60, 60, 66), -1)
+            fill_x = bar_x0 + int(round((bar_x1 - bar_x0) * frac))
+            if fill_x > bar_x0:
+                cv2.rectangle(head, (bar_x0, 10), (fill_x, 20), (0, 215, 255), -1)
+            cv2.putText(head, f"SCAN {prog}/{total}", (bx0 + 6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (0, 215, 255), 1, cv2.LINE_AA)
     gain_val = info.get("gain", 0)
     mult_str = f"({gain_val / GAIN_MAX:.0%})" if gain_val else ""
     trim_val = info.get("trim", 0)
@@ -143,6 +173,7 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
         head,
         f"steer {cmd.steering:3d} thr {cmd.throttle:3d} gain {gain_val:.0f}{mult_str} "
         f"mode {info.get('line_mode', '-')}{' steady' if info.get('steady') else ''}"
+        f"{' FLEX' if info.get('flex_dashes') else ''}"
         f" boost {boost_val:.0f}{bkup_str}"
         f"{' OVR' if info.get('override') else ''} trim {trim_val:+d} t{info.get('turn_trim', 0):+.0f} "
         f"spd {info.get('shift', 0):+d} {perc.proc_ms:.1f}ms {info.get('fps', 0):.0f}fps",
@@ -168,9 +199,14 @@ def draw_view(perc: Perception, cmd: Command, info: dict, grid: bool, show_mask:
         1,
         cv2.LINE_AA,
     )
+    foot_row2 = (
+        "T boost | D rescan | F flex | < > trim | C center | N rst gain | G grid | O ovr | M mask | R rec | P snap | Q quit"
+        if auto_color
+        else "T boost | F flex | < > trim | C center | N rst gain | G grid | O ovr | M mask | R rec | P snap | Q quit"
+    )
     cv2.putText(
         foot,
-        "T boost (0/2/4/6) | < > trim | C center | N rst gain | G grid | O override | M mask | R rec | P snap | Q quit",
+        foot_row2,
         (8, 34),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.37,

@@ -23,8 +23,12 @@ flowchart TD
     DB["drive_black.py<br/>(Black CLI entry)"] --> PB["perception_black.py<br/>(BlackDashFinder)"]
     DB --> RUN
 
+    DA["drive_auto.py<br/>(Auto-colour CLI entry)"] --> PA["perception_auto.py<br/>(AdaptiveDashFinder, MatColorScanner)"]
+    DA --> RUN
+
     PW --> PBASE["perception_base.py<br/>(BaseDashFinder)"]
     PB --> PBASE
+    PA --> PBASE
 
     RUN --> CAM["camera.py<br/>(GroundCamera, LatestFrame)"]
     RUN --> CTRL["controller.py<br/>(LapController)"]
@@ -88,8 +92,19 @@ classDiagram
         #_road_fraction(X, Z)
     }
 
+    class AdaptiveDashFinder {
+        +profile: ColorProfile
+        +gap_abs_margin = 14.0
+        +set_profile(profile)
+        #_prepare_detection_image(work)
+        #_candidate_thresholds(road_v)
+        #_update_road_model(hsv, cam)
+        #_road_fraction(X, Z)
+    }
+
     BaseDashFinder <|-- WhiteDashFinder : coloured mat (white dashes + paint masks)
     BaseDashFinder <|-- BlackDashFinder : white mat (inverted frame + dark margins)
+    BaseDashFinder <|-- AdaptiveDashFinder : any road colour + bright/dark neutral dashes (CIE Lab)
 ```
 
 ---
@@ -120,16 +135,22 @@ flowchart LR
 | Dash chaining, racing line, or pure-pursuit aiming | `perception_base.py` |
 | Red curb / green grass / sand masks & road hue (white mat) | `perception_white.py` |
 | Frame inversion & dark-mark margins (black dashes) | `perception_black.py` |
+| Auto-colour CIE Lab perception & pre-drive mat scanner | `perception_auto.py` |
 | Steering, speed, recovery, turn commitment, 3-point backup | `controller.py` |
 | Car UDP heartbeat failsafe | `hardware.py` |
 | Main video HUD, calibration grid, or minimap wiring | `display.py` |
 | Main loop, keyboard shortcuts, CSV logging, CLI flags | `runner.py` |
 | Run white-dash driver | `drive_white.py` |
 | Run black-dash driver | `drive_black.py` |
+| Run auto-colour driver (detects road & dash colours before arming) | `drive_auto.py` |
 
 ## Running the Modular Drivers
 
 ```powershell
+# Auto-colour mat (scans road & dash colours first, then waits for 'A')
+python modular_driver/drive_auto.py
+python modular_driver/drive_auto.py --video video/20260629103348.mp4
+
 # White-dash mat
 python modular_driver/drive_white.py --video video/20260629103348.mp4
 
@@ -137,6 +158,7 @@ python modular_driver/drive_white.py --video video/20260629103348.mp4
 python modular_driver/drive_black.py --video video/20260629103348.mp4
 
 # Or as Python modules
+python -m modular_driver.drive_auto
 python -m modular_driver.drive_white
 python -m modular_driver.drive_black
 ```
