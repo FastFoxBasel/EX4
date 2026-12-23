@@ -394,6 +394,10 @@ def _draw_footer(foot: np.ndarray, info: dict[str, Any]) -> None:
         row2.append(("D", "Rescan"))
     row2.extend([
         ("F", "Flex"),
+    ])
+    if info.get("has_tuning"):
+        row2.append(("E", "Tune"))
+    row2.extend([
         ("Z", "Fullscreen"),
         ("< >", "Trim"),
         ("C", "Center"),
@@ -420,6 +424,7 @@ def draw_view(
     minimap: Minimap | None = None,
     now: float = 0.0,
     canvas_size: tuple[int, int] | None = None,
+    tuning_panel: Any | None = None,
 ) -> np.ndarray:
     """Render the unified black-themed driving window (video feed + 2D map below it)."""
     work = perc.work
@@ -432,8 +437,14 @@ def draw_view(
     work_h, work_w = work.shape[:2]
     chrome_h = HEADER_H + TELEMETRY_H + FOOTER_H
 
+    panel_w = 0
     if canvas_size is not None and canvas_size[0] >= 480 and canvas_size[1] >= chrome_h + 220:
-        w, total_h = int(canvas_size[0]), int(canvas_size[1])
+        total_w, total_h = int(canvas_size[0]), int(canvas_size[1])
+        if tuning_panel is not None:
+            panel_w = tuning_panel.desired_width(total_w)
+        w = max(480, total_w - panel_w)
+        if total_w - w < panel_w:
+            panel_w = 0
         body_h = total_h - chrome_h
         if minimap is not None:
             video_h = max(120, int(round(body_h * 0.62)))
@@ -446,16 +457,20 @@ def draw_view(
         video_h = work_h * SHOW
         map_h = DEFAULT_MAP_H if minimap is not None else 0
         total_h = chrome_h + video_h + map_h
+        if tuning_panel is not None:
+            panel_w = tuning_panel.desired_width(w + 310)
+        total_w = w + panel_w
 
     sx = w / float(work_w)
     sy = video_h / float(work_h)
 
     # Allocate full unified obsidian canvas
-    canvas = np.full((total_h, w, 3), BG_VOID, np.uint8)
+    canvas = np.full((total_h, total_w, 3), BG_VOID, np.uint8)
+    main = canvas[:, :w]
 
     # 1. Header
     y_cursor = 0
-    _draw_header(canvas[y_cursor : y_cursor + HEADER_H], perc, cmd, info)
+    _draw_header(main[y_cursor : y_cursor + HEADER_H], perc, cmd, info)
     y_cursor += HEADER_H
 
     # 2. Full-width video feed with accurately scaled overlays
@@ -508,14 +523,14 @@ def draw_view(
         cv2.drawMarker(view, pt_t, (85, 85, 235), cv2.MARKER_CROSS, 22, 2, cv2.LINE_AA)
         cv2.line(view, (w // 2, video_h - 1), pt_t, (85, 85, 235), 1, cv2.LINE_AA)
 
-    canvas[y_cursor : y_cursor + video_h] = view
+    main[y_cursor : y_cursor + video_h] = view
     y_cursor += video_h
 
     # 3. Full-width 2D Bird's-Eye Map directly below the video feed
     if minimap is not None and map_h > 0:
-        cv2.line(canvas, (0, y_cursor), (w - 1, y_cursor), BORDER_HAIRLINE, 1)
+        cv2.line(main, (0, y_cursor), (w - 1, y_cursor), BORDER_HAIRLINE, 1)
         minimap.draw_embedded_map(
-            canvas[y_cursor : y_cursor + map_h],
+            main[y_cursor : y_cursor + map_h],
             perc,
             cmd,
             info,
@@ -524,9 +539,13 @@ def draw_view(
         y_cursor += map_h
 
     # 4. Telemetry & Steering Strip
-    _draw_telemetry_strip(canvas[y_cursor : y_cursor + TELEMETRY_H], cmd, info)
+    _draw_telemetry_strip(main[y_cursor : y_cursor + TELEMETRY_H], cmd, info)
     y_cursor += TELEMETRY_H
 
     # 5. Keycap Footer
-    _draw_footer(canvas[y_cursor : y_cursor + FOOTER_H], info)
+    _draw_footer(main[y_cursor : y_cursor + FOOTER_H], info)
+
+    # 6. Optional live settings drawer (right side)
+    if tuning_panel is not None and panel_w > 0:
+        tuning_panel.draw(canvas[:, w : w + panel_w], x_offset=w)
     return canvas

@@ -45,6 +45,7 @@ AUTO_VARIANT = DriverVariant(
     default_backup_speed=3,
     default_steady_speed=True,
     default_flex_dashes=False,
+    extra_top_view=0.00,  # +3% more video feed at the top (0.0 = default crop, e.g. 0.10 = +10%)
 )
 
 

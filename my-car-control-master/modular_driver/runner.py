@@ -64,13 +64,20 @@ class DriverVariant:
     default_backup_speed: int | None = None
     default_steady_speed: bool | None = None
     default_flex_dashes: bool | None = None
+    extra_top_view: float = 0.0
+    live_tuning: bool = False
 
 
 def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     """Execute the live or offline driving loop for a given `DriverVariant`."""
     offline = args.video is not None
     source = args.video if offline else RTSP_URL
-    camera = LatestFrame(source, prepare=prepare_frame) if not offline else None
+    extra_top_ref = [float(variant.extra_top_view)]
+
+    def prep_frame(raw_frame):
+        return prepare_frame(raw_frame, extra_top_fraction=extra_top_ref[0])
+
+    camera = LatestFrame(source, prepare=prep_frame) if not offline else None
     cap = None
     if offline:
         cap = cv2.VideoCapture(args.video)
@@ -128,9 +135,19 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     show_mask = False
     fullscreen = False
     last_canvas_size: tuple[int, int] | None = None
+    tuning_panel = None
+    if variant.live_tuning and not args.no_window:
+        from .perception_auto_far import FarAdaptiveDashFinder
+        from .tuning_panel import build_auto_far_tuning_panel
+
+        if isinstance(finder, FarAdaptiveDashFinder):
+            tuning_panel = build_auto_far_tuning_panel(finder, extra_top_ref=extra_top_ref)
     if not args.no_window:
         cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(variant.window_name, 1080, 820)
+        init_w = 1360 if tuning_panel is not None else 1080
+        cv2.resizeWindow(variant.window_name, init_w, 820)
+        if tuning_panel is not None:
+            cv2.setMouseCallback(variant.window_name, tuning_panel.on_mouse)
     minimap = create_minimap(
         window_name=variant.window_name,
         mode_label=variant.mode_label,
@@ -183,6 +200,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 ok, frame = cap.read()
                 if not ok:
                     break
+                frame = prep_frame(frame)
                 sim_t += 1.0 / fps_src
                 now = sim_t
                 age_ms = 0.0
@@ -286,6 +304,9 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 if scanner is not None:
                     scanner.set_flex_dashes(finder.flex_dashes)
                 print("Flexible dash lengths/spacing:", "ON" if finder.flex_dashes else "OFF")
+            elif key in (ord("e"), ord("E")) and tuning_panel is not None:
+                tuning_panel.visible = not tuning_panel.visible
+                print("Live settings drawer:", "ON" if tuning_panel.visible else "OFF")
             elif key in (ord("z"), ord("Z")) and not args.no_window:
                 fullscreen = not fullscreen
                 cv2.setWindowProperty(
@@ -404,6 +425,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "color_profile": scanner.profile if scanner is not None else None,
                 "scan_progress": scan_progress,
                 "flex_dashes": finder.flex_dashes,
+                "has_tuning": tuning_panel is not None,
             }
             minimap.record_metrics(perc, cmd, info, now)
             canvas_size: tuple[int, int] | None = None
@@ -424,6 +446,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 minimap=minimap,
                 now=now,
                 canvas_size=canvas_size,
+                tuning_panel=tuning_panel,
             )
             if out_path and writer is None:
                 writer_size = (view.shape[1], view.shape[0])

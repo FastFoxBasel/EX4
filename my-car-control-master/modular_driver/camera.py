@@ -73,20 +73,26 @@ class PreparedFrame:
     crop_top: float             # first kept row of the whole frame, in work pixels
 
 
-def crop_top_fraction(width: int, height: int) -> float:
+def crop_top_fraction(
+    width: int, height: int, extra_top_fraction: float = 0.0
+) -> float:
     """First image row (fraction of the height) the detector can ever use."""
     if CROP_TOP_FRACTION is not None:
-        return float(CROP_TOP_FRACTION)
-    work_h = height * WORK_WIDTH / float(width)
-    first = HORIZON_MIN * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
-    return float(np.clip(first / work_h, 0.0, 0.95))
+        base = float(CROP_TOP_FRACTION)
+    else:
+        work_h = height * WORK_WIDTH / float(width)
+        first = HORIZON_MIN * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
+        base = first / work_h
+    return float(np.clip(base - extra_top_fraction, 0.0, 0.95))
 
 
-def prepare_frame(frame: np.ndarray) -> PreparedFrame:
+def prepare_frame(
+    frame: np.ndarray, extra_top_fraction: float = 0.0
+) -> PreparedFrame:
     """Crop to the usable band and shrink to WORK_WIDTH."""
     h0, w0 = frame.shape[:2]
     scale = WORK_WIDTH / float(w0)
-    top = int(round(h0 * crop_top_fraction(w0, h0)))
+    top = int(round(h0 * crop_top_fraction(w0, h0, extra_top_fraction=extra_top_fraction)))
     work = cv2.resize(
         accel.to_device(frame[top:]),   # GPU (OpenCL) in --gpu mode, else plain numpy
         (WORK_WIDTH, int(round((h0 - top) * scale))),
