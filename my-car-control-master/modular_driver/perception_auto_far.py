@@ -566,7 +566,9 @@ class FarAdaptiveDashFinder(AdaptiveDashFinder):
             zs = np.array([d.Z for d in chain])
             xs = np.array([d.X for d in chain])
             _, at_car = np.polyfit(zs, xs, 1)
-            want = float(np.clip(-at_car, -STRAIGHT_TOLERANCE, STRAIGHT_TOLERANCE))
+            base_free = float(np.clip(-at_car, -STRAIGHT_TOLERANCE, STRAIGHT_TOLERANCE))
+            pull_frac = float(np.clip(self.center_adjust_pct, 0.0, 100.0)) / 100.0
+            want = base_free * (1.0 - pull_frac)
             self._free += STRAIGHT_FOLLOW * (want - self._free)
         elif abs(turn) >= math.radians(18.0):
             self._free += self.corner_free_release * (0.0 - self._free)

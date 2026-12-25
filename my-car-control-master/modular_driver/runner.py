@@ -16,6 +16,10 @@ from . import accel
 from .camera import LatestFrame, prepare_frame
 from .config import (
     AUTO_SCAN_CONFIRM_FRAMES,
+    AUTO_SPEED,
+    AUTO_SPEED_MAX_SHIFT,
+    AUTO_SPEED_MIN_SHIFT,
+    AUTO_SPEED_SHIFT_STEP,
     BACKUP_ENABLED,
     BACKUP_SPEED_LEVELS,
     CENTER,
@@ -24,6 +28,7 @@ from .config import (
     GAIN_MAX,
     LINE_MODE,
     LINE_MODES,
+    MAP_MEMORY,
     RTSP_URL,
     STEADY_SPEED,
     STEER_GAIN,
@@ -42,6 +47,70 @@ from .models import Command
 from .perception_auto import AdaptiveDashFinder, MatColorScanner
 from .perception_base import BaseDashFinder
 from .beginner_car_control import CarController
+
+
+def format_timer(seconds: float) -> str:
+    """Format elapsed seconds as ASCII ``MM:SS.dd``."""
+    s = max(0.0, float(seconds))
+    total_cs = int(round(s * 100.0))
+    mins, rem = divmod(total_cs, 6000)
+    secs, cs = divmod(rem, 100)
+    return f"{mins:02d}:{secs:02d}.{cs:02d}"
+
+
+class DriveTimer:
+    """Shared lap stopwatch: A starts/resumes, first X stops, second X resets to 0, C records split."""
+
+    def __init__(self) -> None:
+        self._accum: float = 0.0
+        self._started_at: float | None = None
+        self.marks: list[float] = []
+
+    @property
+    def running(self) -> bool:
+        return self._started_at is not None
+
+    @property
+    def mark_sec(self) -> float | None:
+        return self.marks[-1] if self.marks else None
+
+    @property
+    def mark_count(self) -> int:
+        return len(self.marks)
+
+    def start(self, now: float) -> None:
+        if self._started_at is None:
+            self._started_at = float(now)
+
+    def stop(self, now: float) -> None:
+        if self._started_at is not None:
+            self._accum += max(0.0, float(now) - self._started_at)
+            self._started_at = None
+
+    def reset(self) -> None:
+        self._accum = 0.0
+        self._started_at = None
+        self.marks.clear()
+
+    def mark(self, now: float) -> tuple[int, float, float | None]:
+        """Record the current elapsed timer reading and return ``(index, elapsed_sec, delta_sec)``."""
+        t = self.elapsed(now)
+        delta = (t - self.marks[-1]) if self.marks else None
+        self.marks.append(t)
+        return len(self.marks), t, delta
+
+    def on_x_press(self, now: float) -> str:
+        """Stop if running; reset to 0 if already stopped."""
+        if self.running:
+            self.stop(now)
+            return "stopped"
+        self.reset()
+        return "reset"
+
+    def elapsed(self, now: float) -> float:
+        if self._started_at is None:
+            return self._accum
+        return self._accum + max(0.0, float(now) - self._started_at)
 
 
 @dataclass(frozen=True)
@@ -63,6 +132,10 @@ class DriverVariant:
     default_backup_enabled: bool | None = None
     default_backup_speed: int | None = None
     default_steady_speed: bool | None = None
+    default_auto_speed: bool | None = None
+    default_auto_speed_min: int | None = None
+    default_auto_speed_max: int | None = None
+    default_map_memory: bool | None = None
     default_flex_dashes: bool | None = None
     extra_top_view: float = 0.0
     live_tuning: bool = False
@@ -98,12 +171,16 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     default_trim = variant.default_trim if variant.default_trim is not None else DEFAULT_TRIM
     default_line = variant.default_line_mode if variant.default_line_mode is not None else LINE_MODE
     default_steady = variant.default_steady_speed if variant.default_steady_speed is not None else STEADY_SPEED
+    default_auto_speed = variant.default_auto_speed if variant.default_auto_speed is not None else AUTO_SPEED
+    default_auto_min = variant.default_auto_speed_min if variant.default_auto_speed_min is not None else AUTO_SPEED_MIN_SHIFT
+    default_auto_max = variant.default_auto_speed_max if variant.default_auto_speed_max is not None else AUTO_SPEED_MAX_SHIFT
+    default_map_memory = variant.default_map_memory if variant.default_map_memory is not None else MAP_MEMORY
     default_backup = variant.default_backup_enabled if variant.default_backup_enabled is not None else BACKUP_ENABLED
     default_flex = variant.default_flex_dashes if variant.default_flex_dashes is not None else False
 
     finder = variant.finder_factory()
     finder.line_mode = args.line if args.line is not None else default_line
-    finder.flex_dashes = bool(getattr(args, "flex_dashes", False)) or default_flex
+    finder.flex_dashes = False
     scanner = (
         MatColorScanner(
             confirm_frames=max(1, int(getattr(args, "scan_frames", AUTO_SCAN_CONFIRM_FRAMES))),
@@ -116,10 +193,18 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         scanner.set_flex_dashes(finder.flex_dashes)
     controller = LapController()
     controller.gain = default_gain
-    controller.manual_trim = default_trim
+    controller.manual_trim = 0
     if variant.default_speed_shift is not None:
         controller.speed_shift = variant.default_speed_shift
     controller.steady_speed = args.steady_speed or default_steady
+    controller.auto_speed = bool(getattr(args, "auto_speed", False)) or default_auto_speed
+    auto_min_arg = getattr(args, "auto_speed_min", None)
+    auto_max_arg = getattr(args, "auto_speed_max", None)
+    controller.set_auto_speed_bounds(
+        default_auto_min if auto_min_arg is None else auto_min_arg,
+        default_auto_max if auto_max_arg is None else auto_max_arg,
+    )
+    controller.map_memory_enabled = bool(getattr(args, "map_memory", False)) or default_map_memory
     if args.turn_boost is not None:
         controller.turn_boost = max(0.0, args.turn_boost)
     elif variant.default_turn_boost is not None:
@@ -127,24 +212,32 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     controller.backup_enabled = default_backup and not args.no_backup
     if variant.default_backup_speed is not None:
         controller.backup_speed = variant.default_backup_speed
+    timer = DriveTimer()
     controller.steer_override = STEER_OVERRIDE or args.steer_override
     if offline and not variant.auto_color:
         controller.arm(0.0)
+        timer.start(0.0)
 
     grid = False
     show_mask = False
     fullscreen = False
     last_canvas_size: tuple[int, int] | None = None
     tuning_panel = None
-    if variant.live_tuning and not args.no_window:
-        from .perception_auto_far import FarAdaptiveDashFinder
-        from .tuning_panel import build_auto_far_tuning_panel
+    if not args.no_window:
+        from .tuning_panel import build_auto_far_tuning_panel, build_auto_speed_tuning_panel
 
-        if isinstance(finder, FarAdaptiveDashFinder):
-            tuning_panel = build_auto_far_tuning_panel(finder, extra_top_ref=extra_top_ref)
+        if variant.live_tuning:
+            from .perception_auto_far import FarAdaptiveDashFinder
+
+            if isinstance(finder, FarAdaptiveDashFinder):
+                tuning_panel = build_auto_far_tuning_panel(
+                    finder, extra_top_ref=extra_top_ref, controller=controller
+                )
+        if tuning_panel is None:
+            tuning_panel = build_auto_speed_tuning_panel(controller, finder=finder)
     if not args.no_window:
         cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
-        init_w = 1360 if tuning_panel is not None else 1080
+        init_w = 1360 if (tuning_panel is not None and tuning_panel.visible) else 1080
         cv2.resizeWindow(variant.window_name, init_w, 820)
         if tuning_panel is not None:
             cv2.setMouseCallback(variant.window_name, tuning_panel.on_mouse)
@@ -191,6 +284,8 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     fps_t0 = time.monotonic()
     fps = 0.0
     sim_t = 0.0
+    last_ui_time = 0.0
+    ui_min_dt = (1.0 / args.ui_fps) if getattr(args, "ui_fps", 0.0) > 0.0 else 0.0
     pending_keys = []
     perc = None
     view = None
@@ -211,12 +306,25 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     if now - last_frame_time > FRAME_STALL_SECONDS and controller.armed:
                         cmd = controller.update(None, now)
                         sender.set(cmd.steering, cmd.throttle)
-                    key = cv2.waitKey(2) & 0xFF
+                    key = cv2.waitKey(1) & 0xFF
                     if key in (ord("q"), 27):
                         break
-                    if key in (ord("x"), ord("X"), ord(" ")):
+                    if key in (ord("x"), ord("X")):
                         controller.disarm()
                         sender.set(CENTER, THROTTLE_STOP)
+                        action = timer.on_x_press(now)
+                        if action == "stopped":
+                            print(f"Timer stopped at {format_timer(timer.elapsed(now))} (press X again to reset)")
+                        else:
+                            print("Timer reset to 00:00.00")
+                    elif key == ord(" "):
+                        controller.disarm()
+                        timer.stop(now)
+                        sender.set(CENTER, THROTTLE_STOP)
+                    elif key in (ord("c"), ord("C")):
+                        idx, t_mark, delta = timer.mark(now)
+                        delta_txt = f" (+{format_timer(delta)})" if delta is not None else ""
+                        print(f"Timer mark #{idx}: {format_timer(t_mark)}{delta_txt}")
                     elif key != 255:
                         pending_keys.append(key)
                     continue
@@ -238,6 +346,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     print("Still scanning path colours — wait for colour lock before pressing A.")
                 else:
                     controller.arm(now)
+                    timer.start(now)
             elif key in (ord("d"), ord("D")) and scanner is not None:
                 if controller.armed:
                     print("Disarm first (X/Space) before pressing D to re-scan colours.")
@@ -247,9 +356,22 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                         finder.clear_profile()
                     minimap.mode_label = variant.mode_label
                     print("Re-scanning path colours...")
-            elif key in (ord("x"), ord("X"), ord(" ")):
+            elif key in (ord("x"), ord("X")):
                 controller.disarm()
                 sender.set(CENTER, THROTTLE_STOP)
+                action = timer.on_x_press(now)
+                if action == "stopped":
+                    print(f"Timer stopped at {format_timer(timer.elapsed(now))} (press X again to reset)")
+                else:
+                    print("Timer reset to 00:00.00")
+            elif key == ord(" "):
+                controller.disarm()
+                timer.stop(now)
+                sender.set(CENTER, THROTTLE_STOP)
+            elif key in (ord("c"), ord("C")):
+                idx, t_mark, delta = timer.mark(now)
+                delta_txt = f" (+{format_timer(delta)})" if delta is not None else ""
+                print(f"Timer mark #{idx}: {format_timer(t_mark)}{delta_txt}")
             elif key in (ord("+"), ord("=")):
                 controller.speed_shift = min(controller.speed_shift + 2, 30)
             elif key in (ord("-"), ord("_")):
@@ -268,21 +390,53 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
             elif key in (ord("n"), ord("N")):
                 controller.gain = default_gain
                 print(f"Gain reset to default: {controller.gain:.1f} ({controller.gain / GAIN_MAX:.0%})")
-            elif key in (ord(","), ord("<")):
-                controller.manual_trim -= 2
-                print(f"Manual turn trim: {controller.manual_trim:+d} (steer left)")
-            elif key in (ord("."), ord(">")):
-                controller.manual_trim += 2
-                print(f"Manual turn trim: {controller.manual_trim:+d} (steer right)")
-            elif key in (ord("c"), ord("C")):
-                controller.manual_trim = default_trim
-                print(f"Manual turn trim reset to {default_trim:+d}")
             elif key in (ord("b"), ord("B")):
                 controller.backup_enabled = not controller.backup_enabled
                 print("Back-up (three-point turn):", "ON" if controller.backup_enabled else "OFF")
             elif key in (ord("s"), ord("S")):
                 controller.steady_speed = not controller.steady_speed
                 print("Steady speed in turns:", "ON" if controller.steady_speed else "OFF")
+            elif key in (ord("u"), ord("U")):
+                controller.auto_speed = not controller.auto_speed
+                lo_t, hi_t = controller.auto_speed_throttle_bounds()
+                print(
+                    "Automatic speed:",
+                    "ON" if controller.auto_speed else "OFF",
+                    f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})",
+                )
+            elif key in (ord("l"), ord("L")):
+                controller.map_memory_enabled = not controller.map_memory_enabled
+                if not controller.map_memory_enabled:
+                    controller.map_memory.reset()
+                print("Local dash map memory:", "ON" if controller.map_memory_enabled else "OFF")
+            elif key == ord("1"):
+                controller.set_auto_speed_bounds(min_shift=controller.auto_speed_min - AUTO_SPEED_SHIFT_STEP)
+                lo_t, hi_t = controller.auto_speed_throttle_bounds()
+                print(
+                    f"Auto speed min: {controller.auto_speed_min:+d} "
+                    f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})"
+                )
+            elif key == ord("2"):
+                controller.set_auto_speed_bounds(min_shift=controller.auto_speed_min + AUTO_SPEED_SHIFT_STEP)
+                lo_t, hi_t = controller.auto_speed_throttle_bounds()
+                print(
+                    f"Auto speed min: {controller.auto_speed_min:+d} "
+                    f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})"
+                )
+            elif key == ord("3"):
+                controller.set_auto_speed_bounds(max_shift=controller.auto_speed_max - AUTO_SPEED_SHIFT_STEP)
+                lo_t, hi_t = controller.auto_speed_throttle_bounds()
+                print(
+                    f"Auto speed max: {controller.auto_speed_max:+d} "
+                    f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})"
+                )
+            elif key == ord("4"):
+                controller.set_auto_speed_bounds(max_shift=controller.auto_speed_max + AUTO_SPEED_SHIFT_STEP)
+                lo_t, hi_t = controller.auto_speed_throttle_bounds()
+                print(
+                    f"Auto speed max: {controller.auto_speed_max:+d} "
+                    f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})"
+                )
             elif key in (ord("t"), ord("T")):
                 next_levels = [v for v in TURN_BOOST_LEVELS if v > controller.turn_boost]
                 controller.turn_boost = float(next_levels[0] if next_levels else TURN_BOOST_LEVELS[0])
@@ -292,18 +446,13 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 print(
                     f"Steering override ({STEER_OVERRIDE_TICKS} ticks):",
                     "ON" if controller.steer_override else "OFF",
-                    f"-> full lock = bytes {int(CENTER + controller.manual_trim - controller.left_range)}"
-                    f"..{int(CENTER + controller.manual_trim + controller.right_range)}",
+                    f"-> full lock = bytes {int(CENTER - controller.left_range)}"
+                    f"..{int(CENTER + controller.right_range)}",
                 )
             elif key in (ord("v"), ord("V"), ord("h"), ord("H")):
                 k = LINE_MODES.index(finder.line_mode)
                 finder.line_mode = LINE_MODES[(k + 1) % len(LINE_MODES)]
                 print("Line mode:", finder.line_mode)
-            elif key in (ord("f"), ord("F")):
-                finder.flex_dashes = not finder.flex_dashes
-                if scanner is not None:
-                    scanner.set_flex_dashes(finder.flex_dashes)
-                print("Flexible dash lengths/spacing:", "ON" if finder.flex_dashes else "OFF")
             elif key in (ord("e"), ord("E")) and tuning_panel is not None:
                 tuning_panel.visible = not tuning_panel.visible
                 print("Live settings drawer:", "ON" if tuning_panel.visible else "OFF")
@@ -370,6 +519,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     if offline:
                         print("[AUTO-COLOR] Offline video test: arming now.")
                         controller.arm(now)
+                        timer.start(now)
                     else:
                         print("[AUTO-COLOR] Ready! Press A to start driving, or D to re-scan.")
                     cmd = Command(
@@ -408,12 +558,24 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     f"{perc.proc_ms:.1f}", f"{perc.hug_offset:.3f}",
                 ])
 
+            mem_pts, mem_poly = (
+                controller.map_memory.snapshot()
+                if controller.map_memory_enabled
+                else ([], np.zeros((0, 2), dtype=np.float64))
+            )
             info = {
                 "gain": controller.gain,
-                "trim": controller.manual_trim,
                 "turn_trim": controller.turn_trim,
                 "line_mode": finder.line_mode,
                 "steady": controller.steady_speed,
+                "auto_speed": controller.auto_speed,
+                "auto_speed_min": controller.auto_speed_min,
+                "auto_speed_max": controller.auto_speed_max,
+                "auto_speed_level": controller.auto_speed_level,
+                "map_memory": controller.map_memory_enabled,
+                "map_memory_count": controller.map_memory.count,
+                "map_memory_points": mem_pts,
+                "map_memory_path": mem_poly,
                 "turn_boost": controller.turn_boost,
                 "backup": controller.backup_enabled,
                 "backup_speed": controller.backup_speed,
@@ -424,10 +586,24 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "auto_color": variant.auto_color,
                 "color_profile": scanner.profile if scanner is not None else None,
                 "scan_progress": scan_progress,
-                "flex_dashes": finder.flex_dashes,
+                "center_adjust_pct": finder.center_adjust_pct,
                 "has_tuning": tuning_panel is not None,
+                "timer_sec": timer.elapsed(now),
+                "timer_running": timer.running,
+                "timer_mark_sec": timer.mark_sec,
+                "timer_mark_idx": timer.mark_count,
             }
             minimap.record_metrics(perc, cmd, info, now)
+            skip_ui = (
+                not offline
+                and not args.no_window
+                and ui_min_dt > 0.0
+                and writer is None
+                and view is not None
+                and (now - last_ui_time) < ui_min_dt
+            )
+            if skip_ui:
+                continue
             canvas_size: tuple[int, int] | None = None
             if not args.no_window:
                 try:
@@ -448,6 +624,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 canvas_size=canvas_size,
                 tuning_panel=tuning_panel,
             )
+            last_ui_time = now
             if out_path and writer is None:
                 writer_size = (view.shape[1], view.shape[0])
                 writer = cv2.VideoWriter(
@@ -536,6 +713,8 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
     p.add_argument("--out", help="write the annotated view to this mp4")
     p.add_argument("--log", help="write a per-frame CSV log here (live runs log to ./logs by default)")
     p.add_argument("--no-window", action="store_true", help="do not open a window (offline testing)")
+    p.add_argument("--ui-fps", type=float, default=0.0, metavar="HZ",
+                   help="cap UI redraw rate in Hz while perception/control run at full camera FPS (0 = every frame)")
     p.add_argument("--no-car", action="store_true", help="live camera but never send drive commands")
     p.add_argument("--no-backup", action="store_true",
                    help="never reverse to finish a turn (B toggles it while driving)")
@@ -543,6 +722,14 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
                    help="full lock = STEER_OVERRIDE_TICKS each way (O toggles it while driving)")
     p.add_argument("--steady-speed", action="store_true",
                    help="never slow down for turns (S toggles it while driving)")
+    p.add_argument("--auto-speed", action="store_true",
+                   help="automatically vary speed by path straightness and sightline (U toggles while driving)")
+    p.add_argument("--auto-speed-min", type=int, default=None, metavar="N",
+                   help=f"minimum speed shift in automatic speed mode (default {AUTO_SPEED_MIN_SHIFT}; keys 1/2 adjust)")
+    p.add_argument("--auto-speed-max", type=int, default=None, metavar="N",
+                   help=f"maximum speed shift in automatic speed mode (default {AUTO_SPEED_MAX_SHIFT}; keys 3/4 adjust)")
+    p.add_argument("--map-memory", action="store_true",
+                   help="remember recent dash positions to bridge blind turns and filter stray dashes (L toggles)")
     p.add_argument("--turn-boost", type=float, default=None, metavar="N",
                    help=f"extra throttle steps at full lock (default {TURN_BOOST}; 0 = off)")
     p.add_argument("--line", choices=LINE_MODES, default=None,
@@ -552,8 +739,6 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
     p.add_argument("--gpu", action="store_true",
                    help="run image preprocessing on the GPU via OpenCL (AMD/Intel/NVIDIA); "
                         "falls back to CPU if OpenCL is unavailable")
-    p.add_argument("--flex-dashes", action="store_true",
-                   help="allow variable dash lengths and spacing (F toggles while driving)")
     p.add_argument("--polarity", choices=("auto", "bright", "dark"), default="auto",
                    help="auto-color mode only: detect polarity automatically or force bright/dark dashes")
     p.add_argument("--scan-frames", type=int, default=AUTO_SCAN_CONFIRM_FRAMES, metavar="N",

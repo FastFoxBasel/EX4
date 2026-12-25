@@ -16,6 +16,7 @@ from .config import (
     FOCAL_FRACTION,
     HORIZON_FRACTION,
     HORIZON_MIN,
+    HORIZON_STEP,
     MAX_RANGE,
     STREAM_DECODE_THREADS,
     STREAM_OPTIONS,
@@ -53,7 +54,7 @@ class GroundCamera:
     def inside(self, x, y):
         x = np.asarray(x)
         y = np.asarray(y)
-        return (x >= 0) & (x <= self.width - 1) & (y >= self.y_min) & (y <= self.height - 1)
+        return (x >= 0) & (x <= self.width - 1) & (y >= max(0.0, self.y_min)) & (y <= self.height - 1)
 
     def to_ground(self, x, y):
         dy = np.maximum(np.asarray(y, dtype=np.float64) - self.y_h, 1.0)
@@ -81,7 +82,8 @@ def crop_top_fraction(
         base = float(CROP_TOP_FRACTION)
     else:
         work_h = height * WORK_WIDTH / float(width)
-        first = HORIZON_MIN * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
+        crop_horizon = max(HORIZON_MIN, HORIZON_FRACTION - HORIZON_STEP)
+        first = crop_horizon * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
         base = first / work_h
     return float(np.clip(base - extra_top_fraction, 0.0, 0.95))
 
@@ -96,7 +98,7 @@ def prepare_frame(
     work = cv2.resize(
         accel.to_device(frame[top:]),   # GPU (OpenCL) in --gpu mode, else plain numpy
         (WORK_WIDTH, int(round((h0 - top) * scale))),
-        interpolation=cv2.INTER_AREA,
+        interpolation=cv2.INTER_LINEAR,
     )
     return PreparedFrame(accel.to_host(work), h0 * scale, top * scale)
 

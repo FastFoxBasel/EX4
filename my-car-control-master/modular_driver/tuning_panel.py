@@ -24,7 +24,15 @@ from .config import (
     AUTO_ROAD_DRIFT_MAX,
     AUTO_ROAD_L_TOL,
     AUTO_ROAD_SCORE_MAX,
+    AUTO_SPEED,
+    AUTO_SPEED_MAX_SHIFT,
+    AUTO_SPEED_MIN_SHIFT,
+    AUTO_SPEED_SHIFT_CEIL,
+    AUTO_SPEED_SHIFT_FLOOR,
+    AUTO_SPEED_SHIFT_STEP,
+    MAP_MEMORY,
     P,
+    TURN_BOOST,
 )
 from .perception_auto_far import (
     CORNER_FREE_RELEASE,
@@ -148,8 +156,10 @@ class TuningPanel:
         self._flash("Printed to console")
 
     def reset_active_tab(self) -> None:
-        for p in self._tab_params():
-            p.set_value(p.default)
+        # Two passes ensure coupled min/max sliders always converge to exact defaults.
+        for _ in range(2):
+            for p in self._tab_params():
+                p.set_value(p.default)
         self._flash(f"Reset {self.tabs[self.active_tab]}")
 
     # -------------------------------------------------------------- drawing
@@ -401,11 +411,66 @@ class TuningPanel:
                     return
 
 
+def build_auto_speed_tuning_panel(controller, finder=None) -> TuningPanel:
+    """Build a compact toggleable live drive settings drawer (starts hidden; press E to show)."""
+    params = [
+        TuningParam(
+            "AUTO_SPEED", "Auto speed (0/1)", 0, 0, 1, 1,
+            1.0 if AUTO_SPEED else 0.0, "{:.0f}",
+            lambda: 1.0 if controller.auto_speed else 0.0,
+            lambda v: setattr(controller, "auto_speed", bool(round(v))),
+        ),
+        TuningParam(
+            "AUTO_SPEED_MIN_SHIFT", "Min speed shift", 0,
+            float(AUTO_SPEED_SHIFT_FLOOR), float(AUTO_SPEED_SHIFT_CEIL),
+            float(AUTO_SPEED_SHIFT_STEP), float(AUTO_SPEED_MIN_SHIFT), "{:+.0f}",
+            lambda: float(controller.auto_speed_min),
+            lambda v: controller.set_auto_speed_bounds(min_shift=int(round(v))),
+        ),
+        TuningParam(
+            "AUTO_SPEED_MAX_SHIFT", "Max speed shift", 0,
+            float(AUTO_SPEED_SHIFT_FLOOR), float(AUTO_SPEED_SHIFT_CEIL),
+            float(AUTO_SPEED_SHIFT_STEP), float(AUTO_SPEED_MAX_SHIFT), "{:+.0f}",
+            lambda: float(controller.auto_speed_max),
+            lambda v: controller.set_auto_speed_bounds(max_shift=int(round(v))),
+        ),
+        TuningParam(
+            "MAP_MEMORY", "Map memory (0/1)", 0, 0, 1, 1,
+            1.0 if MAP_MEMORY else 0.0, "{:.0f}",
+            lambda: 1.0 if controller.map_memory_enabled else 0.0,
+            lambda v: (
+                setattr(controller, "map_memory_enabled", bool(round(v))),
+                None if bool(round(v)) else controller.map_memory.reset(),
+            ),
+        ),
+        TuningParam(
+            "TURN_BOOST", "Turn boost", 0, 0, 6, 1,
+            float(TURN_BOOST), "{:.0f}",
+            lambda: float(controller.turn_boost),
+            lambda v: setattr(controller, "turn_boost", float(v)),
+        ),
+    ]
+    if finder is not None:
+        params.append(
+            TuningParam(
+                "CENTER_ADJUST_PCT", "Lane center", 0, 0.0, 100.0, 2.0,
+                0.0, "{:.0f}",
+                lambda: float(finder.center_adjust_pct),
+                lambda v: setattr(finder, "center_adjust_pct", float(v)),
+                "%",
+            )
+        )
+    panel = TuningPanel(tabs=["Drive"], params=params)
+    panel.visible = False
+    return panel
+
+
 def build_auto_far_tuning_panel(
     finder: FarAdaptiveDashFinder,
     extra_top_ref: list[float] | None = None,
+    controller=None,
 ) -> TuningPanel:
-    """Build the two-tab live tuning panel for ``drive_auto_far.py``."""
+    """Build the live tuning panel for ``drive_auto_far.py`` (including Auto Speed when wired)."""
     params: list[TuningParam] = [
         # ---------------- Tab 0: Far / Curve ----------------
         TuningParam(
@@ -576,4 +641,56 @@ def build_auto_far_tuning_panel(
         ),
     ])
 
-    return TuningPanel(tabs=["Far / Curve", "Lab / Color"], params=params)
+    tabs = ["Far/Curve", "Lab/Color"]
+    if controller is not None:
+        tabs.append("Auto Spd")
+        params.extend([
+            TuningParam(
+                "AUTO_SPEED", "Auto speed (0/1)", 2, 0, 1, 1,
+                1.0 if AUTO_SPEED else 0.0, "{:.0f}",
+                lambda: 1.0 if controller.auto_speed else 0.0,
+                lambda v: setattr(controller, "auto_speed", bool(round(v))),
+            ),
+            TuningParam(
+                "AUTO_SPEED_MIN_SHIFT", "Min shift", 2,
+                float(AUTO_SPEED_SHIFT_FLOOR), float(AUTO_SPEED_SHIFT_CEIL),
+                float(AUTO_SPEED_SHIFT_STEP), float(AUTO_SPEED_MIN_SHIFT), "{:+.0f}",
+                lambda: float(controller.auto_speed_min),
+                lambda v: controller.set_auto_speed_bounds(min_shift=int(round(v))),
+            ),
+            TuningParam(
+                "AUTO_SPEED_MAX_SHIFT", "Max shift", 2,
+                float(AUTO_SPEED_SHIFT_FLOOR), float(AUTO_SPEED_SHIFT_CEIL),
+                float(AUTO_SPEED_SHIFT_STEP), float(AUTO_SPEED_MAX_SHIFT), "{:+.0f}",
+                lambda: float(controller.auto_speed_max),
+                lambda v: controller.set_auto_speed_bounds(max_shift=int(round(v))),
+            ),
+            TuningParam(
+                "MAP_MEMORY", "Map memory (0/1)", 2, 0, 1, 1,
+                1.0 if MAP_MEMORY else 0.0, "{:.0f}",
+                lambda: 1.0 if controller.map_memory_enabled else 0.0,
+                lambda v: (
+                    setattr(controller, "map_memory_enabled", bool(round(v))),
+                    None if bool(round(v)) else controller.map_memory.reset(),
+                ),
+            ),
+            TuningParam(
+                "CENTER_ADJUST_PCT", "Lane center", 2, 0.0, 100.0, 2.0,
+                0.0, "{:.0f}",
+                lambda: float(finder.center_adjust_pct),
+                lambda v: setattr(finder, "center_adjust_pct", float(v)),
+                "%",
+            ),
+        ])
+    else:
+        params.append(
+            TuningParam(
+                "CENTER_ADJUST_PCT", "Lane center", 0, 0.0, 100.0, 2.0,
+                0.0, "{:.0f}",
+                lambda: float(finder.center_adjust_pct),
+                lambda v: setattr(finder, "center_adjust_pct", float(v)),
+                "%",
+            )
+        )
+
+    return TuningPanel(tabs=tabs, params=params)

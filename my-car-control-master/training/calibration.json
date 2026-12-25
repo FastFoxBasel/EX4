@@ -1,0 +1,91 @@
+{
+  "car_width_cm": 3.0,
+  "car_length_cm": 7.0,
+  "camera_height_cm": 4.0,
+  "road_width_cm": 16.0,
+  "lane_width_cm": 8.0,
+  "camera_latency_ms": 20.0,
+  "braking_trials": [
+    {
+      "timestamp": "2026-12-21 13:58:44",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 7.0
+    },
+    {
+      "timestamp": "2026-12-21 14:00:51",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 8.5
+    },
+    {
+      "timestamp": "2026-12-21 14:01:29",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 8.0
+    },
+    {
+      "timestamp": "2026-12-21 14:02:09",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 7.5
+    },
+    {
+      "timestamp": "2026-12-21 14:03:31",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 7.5
+    },
+    {
+      "timestamp": "2026-12-21 14:04:03",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 6.5
+    },
+    {
+      "timestamp": "2026-12-21 14:04:27",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 7.0
+    },
+    {
+      "timestamp": "2026-12-21 14:04:52",
+      "speed_shift": 2,
+      "fwd_throttle": 146,
+      "run_sec": 0.8,
+      "brake_ms": 120,
+      "brake_level": 2,
+      "rev_throttle": 104,
+      "stop_distance_cm": 7.0
+    }
+  ],
+  "notes": "Fill in with: python training/measure_car.py --interactive"
+}

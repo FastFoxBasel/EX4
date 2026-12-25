@@ -21,11 +21,11 @@ THROTTLE_STRAIGHT = THROTTLE_STOP + 16                  # 0x90: straight road
 THROTTLE_CURVE = THROTTLE_STOP + int(round(16 * 0.6))   # 60% speed in turns
 THROTTLE_CREEP = THROTTLE_CURVE
 THROTTLE_RAMP_PER_FRAME = 2                             # gentle speed-up (slowing is instant)
-TURN_SPEED_FRACTION = 0.8                               # speed in turns vs. straights
+TURN_SPEED_FRACTION = 0.85                              # speed in turns vs. straights
 STEADY_SPEED = True                                     # True: ignore TURN_SPEED_FRACTION
-TURN_BOOST = 6                                          # extra throttle at full lock
+TURN_BOOST = 4                                          # extra throttle at full lock
 TURN_BOOST_LEVELS = (0, 2, 4, 6)
-DEFAULT_SPEED_SHIFT = 10                                # start-up manual speed shift
+DEFAULT_SPEED_SHIFT = 4                                 # start-up manual speed shift
 
 # =============================================================================
 # Three-point backup manoeuvre
@@ -36,11 +36,11 @@ BACKUP_STOP_SECONDS = 0.30
 BACKUP_REVERSE_SECONDS = 0.40
 BACKUP_SETTLE_SECONDS = 0.20
 BACKUP_SPEED_STEP = 12
-BACKUP_SPEED_LEVEL = 3
+BACKUP_SPEED_LEVEL = 2
 BACKUP_SPEED_LEVELS = (1, 2, 3)
 BACKUP_DOUBLE_TAP = False
 BACKUP_COOLDOWN_SECONDS = 1.5
-BACKUP_MAX_REPEATS = 4
+BACKUP_MAX_REPEATS = 3
 
 # =============================================================================
 # Camera model & mat geometry
@@ -62,7 +62,7 @@ P = NOMINAL_PERIOD
 # Steering & dynamic gain
 # =============================================================================
 GAIN_MAX = 600.0
-STEER_GAIN = 0.60 * GAIN_MAX
+STEER_GAIN = 0.21 * GAIN_MAX
 DEFAULT_TRIM = 0
 STEER_LOCK_TICKS = 96
 STEER_OVERRIDE = False
@@ -86,8 +86,27 @@ BEND_RISE = 0.50
 BEND_FALL = 0.15
 TIGHT_BEND = 0.85
 TIGHT_MIN_CURV = 0.22
+TIGHT_STRAIGHT_IGNORE_DEG = 10.0                        # treat |turn_ahead| < 10 deg as straight for TIGHT
 SPEED_SLOW_CURVATURE = 0.30
 SPEED_FAST_CURVATURE = 0.08
+
+# =============================================================================
+# Automatic speed (vision-driven throttle between user-set [min, max] bounds)
+# =============================================================================
+AUTO_SPEED = False                                      # toggle with 'U' or --auto-speed
+AUTO_SPEED_MIN_SHIFT = -4                               # min shift (throttle 140) on curves / ending paths
+AUTO_SPEED_MAX_SHIFT = 10                               # max shift (throttle 154) on long straight paths
+AUTO_SPEED_SHIFT_STEP = 2                               # step size for 1/2 (min) and 3/4 (max) keys
+AUTO_SPEED_SHIFT_FLOOR = -10                            # lowest allowed min shift (throttle 134)
+AUTO_SPEED_SHIFT_CEIL = 30                              # highest allowed max shift (throttle 174)
+AUTO_SPEED_END_Z = 2.0 * P                              # chain ending <= this distance -> min speed
+AUTO_SPEED_OPEN_Z = 3.8 * P                             # chain extending >= this distance -> full speed
+AUTO_SPEED_STRAIGHT_CURV = 0.06                         # |curvature| <= this -> straight (1.0)
+AUTO_SPEED_CURVE_CURV = 0.26                            # |curvature| >= this -> curved (0.0)
+AUTO_SPEED_TURN_LOW_DEG = 6.0                           # |turn_ahead| <= this -> straight (1.0)
+AUTO_SPEED_TURN_HIGH_DEG = 30.0                         # |turn_ahead| >= this -> corner ahead (0.0)
+AUTO_SPEED_RISE = 0.15                                  # smooth ramp-up rate per frame on straights
+AUTO_SPEED_FALL = 0.60                                  # rapid slow-down rate per frame near turns/path end
 
 # =============================================================================
 # Racing line through corners
@@ -121,7 +140,8 @@ COMMIT_COUNTER_CURV = 0.08
 COMMIT_COUNTER_CURV_DASH = 0.02
 LEAD_TOLERANCE = 0.25
 LEAD_MIN_DASH = 0.20
-COMMIT_RELEASE_FRAMES = 6
+COMMIT_RELEASE_FRAMES = 3
+COMMIT_OVERRIDE_CHAIN = 4                               # strong nearby chain (>=4 dashes) overrides stale turn commit
 COMMIT_MAX_SECONDS = 8.0
 SHORT_CHAIN = 2
 REACH_SKIP = 0.0
@@ -132,6 +152,18 @@ SEARCH_TURN_FRACTION = 1.00
 FRAME_STALL_SECONDS = 0.50
 COMMAND_STALE_SECONDS = 0.35
 HEARTBEAT_SECONDS = 0.05
+
+# =============================================================================
+# Local rolling dash memory (short-term body-frame map)
+# =============================================================================
+MAP_MEMORY = False                                      # toggle with 'L' or --map-memory
+MAP_MEMORY_TTL = 2.5                                    # seconds before remembered dashes expire
+MAP_MEMORY_ASSIST_TTL = 1.2                             # max age (s) for blind-turn ghost steering
+MAP_MEMORY_MERGE_DIST = 0.45 * P                        # snap/merge live dash into nearby memory point
+MAP_MEMORY_CORRIDOR = 1.4 * P                           # corridor width for filtering SEEK dashes
+MAP_MEMORY_MAX_POINTS = 40                              # cap stored local dash points
+MAP_MEMORY_SPEED_PER_TICK = 0.34                        # initial camera-heights/s per throttle tick above stop
+MAP_MEMORY_YAW_RATE = 2.0                               # initial rad/s at full steering lock
 
 # =============================================================================
 # Camera stream & frame preparation
@@ -252,6 +284,20 @@ __all__ = [
     "TURN_BOOST",
     "TURN_BOOST_LEVELS",
     "DEFAULT_SPEED_SHIFT",
+    "AUTO_SPEED",
+    "AUTO_SPEED_MIN_SHIFT",
+    "AUTO_SPEED_MAX_SHIFT",
+    "AUTO_SPEED_SHIFT_STEP",
+    "AUTO_SPEED_SHIFT_FLOOR",
+    "AUTO_SPEED_SHIFT_CEIL",
+    "AUTO_SPEED_END_Z",
+    "AUTO_SPEED_OPEN_Z",
+    "AUTO_SPEED_STRAIGHT_CURV",
+    "AUTO_SPEED_CURVE_CURV",
+    "AUTO_SPEED_TURN_LOW_DEG",
+    "AUTO_SPEED_TURN_HIGH_DEG",
+    "AUTO_SPEED_RISE",
+    "AUTO_SPEED_FALL",
     "BACKUP_ENABLED",
     "BACKUP_AFTER_SECONDS",
     "BACKUP_STOP_SECONDS",
@@ -297,6 +343,7 @@ __all__ = [
     "BEND_FALL",
     "TIGHT_BEND",
     "TIGHT_MIN_CURV",
+    "TIGHT_STRAIGHT_IGNORE_DEG",
     "SPEED_SLOW_CURVATURE",
     "SPEED_FAST_CURVATURE",
     "HUG_OUTSIDE",
@@ -324,6 +371,7 @@ __all__ = [
     "LEAD_TOLERANCE",
     "LEAD_MIN_DASH",
     "COMMIT_RELEASE_FRAMES",
+    "COMMIT_OVERRIDE_CHAIN",
     "COMMIT_MAX_SECONDS",
     "SHORT_CHAIN",
     "REACH_SKIP",
@@ -333,6 +381,14 @@ __all__ = [
     "FRAME_STALL_SECONDS",
     "COMMAND_STALE_SECONDS",
     "HEARTBEAT_SECONDS",
+    "MAP_MEMORY",
+    "MAP_MEMORY_TTL",
+    "MAP_MEMORY_ASSIST_TTL",
+    "MAP_MEMORY_MERGE_DIST",
+    "MAP_MEMORY_CORRIDOR",
+    "MAP_MEMORY_MAX_POINTS",
+    "MAP_MEMORY_SPEED_PER_TICK",
+    "MAP_MEMORY_YAW_RATE",
     "STREAM_DECODE_THREADS",
     "STREAM_OPTIONS",
     "WORK_WIDTH",

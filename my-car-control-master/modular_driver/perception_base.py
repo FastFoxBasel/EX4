@@ -106,6 +106,7 @@ class BaseDashFinder:
         self.line_mode = LINE_MODE
         self.turn_hint = 0.0
         self.flex_dashes = FLEX_DASHES
+        self.center_adjust_pct: float = 0.0
 
     # -------------------------------------------------------- variant hooks
     def _prepare_detection_image(self, work: np.ndarray) -> np.ndarray:
@@ -249,7 +250,7 @@ class BaseDashFinder:
         xs, ys = cam.to_image(np.asarray(X, np.float64), np.asarray(Z, np.float64))
         xi = np.round(np.atleast_1d(xs)).astype(int)
         yi = np.round(np.atleast_1d(ys)).astype(int)
-        valid = (xi >= 0) & (xi < cam.width) & (yi >= int(cam.y_h) + 2) & (yi < cam.height)
+        valid = (xi >= 0) & (xi < cam.width) & (yi >= max(0, int(cam.y_h) + 2)) & (yi < cam.height)
         return self._hsv_s[yi[valid], xi[valid]].astype(np.int32)
 
     def _sides_are_road(self, mx: float, mz: float, ux: float, uz: float) -> bool:
@@ -677,7 +678,7 @@ class BaseDashFinder:
         xs, ys = cam.to_image(X, np.maximum(Z, 1e-3))
         xi = np.round(np.atleast_1d(xs)).astype(int)
         yi = np.round(np.atleast_1d(ys)).astype(int)
-        valid = (Z > 0.05) & (xi >= 0) & (xi < cam.width) & (yi >= int(cam.y_h) + 2) & (yi < cam.height)
+        valid = (Z > 0.05) & (xi >= 0) & (xi < cam.width) & (yi >= max(0, int(cam.y_h) + 2)) & (yi < cam.height)
         return bool(np.any(self._paint_block[yi[valid], xi[valid]]))
 
     def _pursuit(self, chain: list[Dash], cam: GroundCamera):
@@ -718,8 +719,10 @@ class BaseDashFinder:
         if self._hug_phase == "" and len(chain) >= 2 and abs(turn) < math.radians(HUG_START_DEG):
             zs = np.array([d.Z for d in chain])
             xs = np.array([d.X for d in chain])
-            slope, at_car = np.polyfit(zs, xs, 1)
-            want = float(np.clip(-at_car, -STRAIGHT_TOLERANCE, STRAIGHT_TOLERANCE))
+            _, at_car = np.polyfit(zs, xs, 1)
+            base_free = float(np.clip(-at_car, -STRAIGHT_TOLERANCE, STRAIGHT_TOLERANCE))
+            pull_frac = float(np.clip(self.center_adjust_pct, 0.0, 100.0)) / 100.0
+            want = base_free * (1.0 - pull_frac)
             self._free += STRAIGHT_FOLLOW * (want - self._free)
         else:
             self._free += HUG_RELEASE * (0.0 - self._free)

@@ -36,6 +36,7 @@ STATE_COLOURS: dict[str, tuple[int, int, int]] = {
     "TRACK": (115, 220, 125),
     "COAST": (70, 195, 235),
     "SEEK": (210, 195, 85),
+    "MEMORY": (215, 145, 225),
     "RECOVER": (210, 130, 215),
     "SEARCH": (70, 150, 235),
     "BACKUP": (65, 120, 235),
@@ -338,6 +339,12 @@ class Minimap:
                 "Sideways dashes at bottom of view - holding full lock through corner.",
                 STATE_COLOURS["RECOVER"],
             )
+        if state == "MEMORY":
+            return (
+                "MEMORY",
+                "Live chain lost - following remembered dash path from local map.",
+                STATE_COLOURS["MEMORY"],
+            )
         if state == "SEEK":
             return (
                 "SEEKING",
@@ -597,6 +604,18 @@ class Minimap:
             if len(arc_pts) >= 2:
                 cv2.polylines(roi, [np.array(arc_pts, np.int32)], False, (235, 180, 70), 2, cv2.LINE_AA)
 
+        # Optional local rolling dash memory ("ghost" path + rings) drawn beneath live dashes
+        mem_on = bool(info.get("map_memory", False))
+        if mem_on:
+            mem_poly = info.get("map_memory_path")
+            if mem_poly is not None and len(mem_poly) >= 2:
+                mpts = np.array([px(float(pt[0]), float(pt[1])) for pt in mem_poly], np.int32)
+                cv2.polylines(roi, [mpts], False, (165, 105, 185), 1, cv2.LINE_AA)
+            for mx, mz, age_frac in info.get("map_memory_points") or ():
+                fade = float(np.clip(1.0 - 0.60 * float(age_frac), 0.35, 1.0))
+                col = (int(215 * fade), int(145 * fade), int(225 * fade))
+                cv2.circle(roi, px(float(mx), float(mz)), 6, col, 1, cv2.LINE_AA)
+
         if perc is not None:
             chain_ids = {id(d) for d in perc.chain}
             for d in perc.dashes:
@@ -656,6 +675,8 @@ class Minimap:
             ((85, 85, 235), "Target"),
             ((235, 180, 70), "Arc"),
         ]
+        if mem_on:
+            legend_items.append(((215, 145, 225), "Mem"))
         lx = 12
         ly = 16
         cv2.putText(roi, "2D map", (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.40, TEXT_PRIMARY, 1, cv2.LINE_AA)
@@ -803,6 +824,18 @@ class Minimap:
                     2,
                     cv2.LINE_AA,
                 )
+
+        # Optional local rolling dash memory ("ghost" path + rings) drawn beneath live dashes
+        mem_on = bool(info.get("map_memory", False))
+        if mem_on:
+            mem_poly = info.get("map_memory_path")
+            if mem_poly is not None and len(mem_poly) >= 2:
+                mpts = np.array([px(float(pt[0]), float(pt[1])) for pt in mem_poly], np.int32)
+                cv2.polylines(roi, [mpts], False, (165, 105, 185), 1, cv2.LINE_AA)
+            for mx, mz, age_frac in info.get("map_memory_points") or ():
+                fade = float(np.clip(1.0 - 0.60 * float(age_frac), 0.35, 1.0))
+                col = (int(215 * fade), int(145 * fade), int(225 * fade))
+                cv2.circle(roi, px(float(mx), float(mz)), 6, col, 1, cv2.LINE_AA)
 
         if perc is not None:
             chain_ids = {id(d) for d in perc.chain}
