@@ -24,7 +24,7 @@ from .beginner_car_control import CarController
 from .camera import GroundCamera, LatestFrame, PreparedFrame, prepare_frame
 from .controller import LapController
 from .display import create_minimap, draw_ground_grid, draw_view
-from .hardware import SafeSender
+from .hardware import AlreadyRunningError, SafeSender, SingleInstanceLock
 from .minimap import Minimap
 from .models import Command, Dash, Perception
 from .perception_auto import AdaptiveDashFinder, ColorProfile, MatColorScanner, ScanResult
@@ -35,6 +35,7 @@ from .runner import DriverVariant, latency_test, main, parse_args, run
 
 __all__ = [
     "AdaptiveDashFinder",
+    "AlreadyRunningError",
     "BaseDashFinder",
     "BlackDashFinder",
     "CarController",
@@ -51,6 +52,7 @@ __all__ = [
     "PreparedFrame",
     "SafeSender",
     "ScanResult",
+    "SingleInstanceLock",
     "WhiteDashFinder",
     "create_minimap",
     "draw_ground_grid",

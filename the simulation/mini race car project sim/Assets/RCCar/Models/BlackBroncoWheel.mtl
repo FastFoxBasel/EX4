@@ -1,0 +1,30 @@
+# Material library for BlackBroncoWheel
+
+newmtl TireRubber
+Ka 0.130 0.135 0.145
+Kd 0.130 0.135 0.145
+Ks 0.25 0.25 0.25
+Ns 32.0
+d 1.0
+
+newmtl RimSilver
+Ka 0.860 0.880 0.900
+Kd 0.860 0.880 0.900
+Ks 0.25 0.25 0.25
+Ns 32.0
+d 1.0
+
+newmtl TrimMatteBlack
+Ka 0.110 0.115 0.125
+Kd 0.110 0.115 0.125
+Ks 0.25 0.25 0.25
+Ns 32.0
+d 1.0
+
+newmtl ChromeSilver
+Ka 0.820 0.840 0.860
+Kd 0.820 0.840 0.860
+Ks 0.25 0.25 0.25
+Ns 32.0
+d 1.0
+

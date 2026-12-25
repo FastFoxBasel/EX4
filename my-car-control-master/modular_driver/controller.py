@@ -709,12 +709,20 @@ class LapController:
         self._bend += rate * (bend - self._bend)
         self.gain_factor = GAIN_STRAIGHT_FACTOR + self._bend * (GAIN_TURN_FACTOR - GAIN_STRAIGHT_FACTOR)
 
-        desired = self.gain * self.gain_factor * perc.curvature
-        same_way = (
+        desired_same_way = (
             abs(perc.turn_ahead) < math.radians(TIGHT_STRAIGHT_IGNORE_DEG)
             or perc.turn_ahead * perc.curvature > 0
         )
-        self.tight = self._bend >= TIGHT_BEND and abs(perc.curvature) >= TIGHT_MIN_CURV and same_way
+        eff_gain = (
+            self.gain_factor
+            if desired_same_way
+            else min(
+                self.gain_factor,
+                GAIN_STRAIGHT_FACTOR + 0.25 * (GAIN_TURN_FACTOR - GAIN_STRAIGHT_FACTOR),
+            )
+        )
+        desired = self.gain * eff_gain * perc.curvature
+        self.tight = self._bend >= TIGHT_BEND and abs(perc.curvature) >= TIGHT_MIN_CURV and desired_same_way
         if self.tight:
             desired = self.right_range if perc.curvature > 0 else -self.left_range
         desired = float(np.clip(desired, -self.left_range, self.right_range))
@@ -723,7 +731,12 @@ class LapController:
         self._steer += step
 
         frac = self._steer / float(self.right_range if self._steer > 0 else self.left_range)
-        if abs(frac) >= COMMIT_MIN or abs(perc.lead) < 0.3:
+        if abs(perc.turn_ahead) >= math.radians(15.0) and perc.turn_ahead * frac < 0:
+            sample = math.copysign(
+                min(1.0, abs(perc.turn_ahead) / math.radians(BEND_FULL_TURN_DEG)),
+                perc.turn_ahead,
+            )
+        elif abs(frac) >= COMMIT_MIN or abs(perc.lead) < 0.3:
             sample = frac
         else:
             sample = float(np.clip(perc.lead, -1.0, 1.0))

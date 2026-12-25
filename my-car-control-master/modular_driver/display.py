@@ -594,7 +594,9 @@ def draw_view(
     y_crop = int(np.clip(round(y_off), 0, max(0, video_h - 1)))
     band_h = video_h - y_crop
     if full_frame is not None:
-        view = cv2.resize(full_frame, (w, video_h), interpolation=cv2.INTER_LINEAR)
+        fh, fw = full_frame.shape[:2]
+        interp = cv2.INTER_AREA if (w < fw or video_h < fh) else cv2.INTER_LINEAR
+        view = cv2.resize(full_frame, (w, video_h), interpolation=interp)
         if show_mask and perc.white_mask is not None and cam is not None and band_h > 0:
             mask_bgr = cv2.cvtColor(perc.white_mask, cv2.COLOR_GRAY2BGR)
             mask_big = cv2.resize(mask_bgr, (w, band_h), interpolation=cv2.INTER_LINEAR)

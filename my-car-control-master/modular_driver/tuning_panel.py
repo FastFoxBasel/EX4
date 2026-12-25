@@ -451,12 +451,13 @@ def build_auto_speed_tuning_panel(controller, finder=None) -> TuningPanel:
         ),
     ]
     if finder is not None:
+        get_finder = finder if callable(finder) else (lambda: finder)
         params.append(
             TuningParam(
                 "CENTER_ADJUST_PCT", "Lane center", 0, 0.0, 100.0, 2.0,
                 0.0, "{:.0f}",
-                lambda: float(finder.center_adjust_pct),
-                lambda v: setattr(finder, "center_adjust_pct", float(v)),
+                lambda: float(get_finder().center_adjust_pct),
+                lambda v: setattr(get_finder(), "center_adjust_pct", float(v)),
                 "%",
             )
         )

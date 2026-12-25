@@ -58,6 +58,7 @@ from .config import (
     P,
     PREV_PATH_GATE,
     REACH_SKIP,
+    ROAD_HALF_WIDTH,
     ROAD_OK_FRACTION,
     ROAD_SIDE_OFFSET,
     SEED_RANGE,
@@ -204,6 +205,7 @@ class BaseDashFinder:
             self.horizon = h
 
         path, target, curvature, turn_ahead = self._pursuit(chain, cam)
+        self._filter_off_path_dashes(dashes, chain)
 
         if len(chain) >= 2:
             self.prev_path = np.array([[d.X, d.Z] for d in chain])
@@ -430,17 +432,74 @@ class BaseDashFinder:
         n = int(max(abs(d.x - x0), abs(d.y - y0))) + 1
         if n < 3:
             return True
-        xs = np.linspace(x0, d.x, n)
-        ys = np.linspace(y0, d.y, n)
-        gx, gz = cam.to_ground(xs, ys)
-        far_enough = np.hypot(gx - gx[0], gz - gz[0]) >= REACH_SKIP
-        xi = np.clip(np.round(xs).astype(int), 0, cam.width - 1)
-        yi = np.clip(np.round(ys).astype(int), 0, cam.height - 1)
-        return not bool(np.any(self._paint_block[yi, xi] & far_enough))
+        # Check a car-width ground corridor (not just a 1-px ray) so dashes behind
+        # gapped rumble blocks or curbs cannot slip through narrow pixel gaps.
+        gx0, gz0 = cam.to_ground(x0, y0)
+        gx0, gz0 = float(gx0), float(gz0)
+        vx, vz = d.X - gx0, d.Z - gz0
+        dist = math.hypot(vx, vz)
+        if dist < 1e-3:
+            return True
+        nx, nz = vz / dist, -vx / dist
+        ts = np.linspace(0.05, 0.90, max(16, min(n, 48)))
+        for off in (-0.30 * P, 0.0, 0.30 * P):
+            X = gx0 + vx * ts + nx * off
+            Z = gz0 + vz * ts + nz * off
+            far = np.hypot(X - gx0, Z - gz0) >= REACH_SKIP
+            good = far & (Z > 0.1)
+            if not np.any(good):
+                continue
+            ix, iy = cam.to_image(X[good], Z[good])
+            xi = np.round(ix).astype(int)
+            yi = np.round(iy).astype(int)
+            inb = (xi >= 0) & (xi < cam.width) & (yi >= 0) & (yi < cam.height)
+            if np.any(self._paint_block[yi[inb], xi[inb]]):
+                return False
+        return True
+
+    def _filter_off_path_dashes(self, dashes: list[Dash], chain: list[Dash]) -> None:
+        """Mark unchained dashes on separate lanes or unrelated headings as unreachable."""
+        if len(chain) >= 2:
+            ref = np.array([[c.X, c.Z] for c in chain], dtype=np.float64)
+        elif self.prev_path is not None and len(self.prev_path) >= 2 and self._prev_path_age <= 2:
+            ref = self.prev_path
+        else:
+            return
+
+        chain_ids = {id(c) for c in chain}
+        segs = np.diff(ref, axis=0)
+        seg_lens = np.hypot(segs[:, 0], segs[:, 1])
+        valid_segs = seg_lens > 1e-6
+        if not np.any(valid_segs):
+            return
+        seg_dirs = segs[valid_segs] / seg_lens[valid_segs, None]
+        seg_mids = 0.5 * (ref[:-1][valid_segs] + ref[1:][valid_segs])
+        p_end = ref[-1]
+        t_end = seg_dirs[-1]
+        misalign_cos = math.cos(math.radians(45.0))
+
+        for d in dashes:
+            if not d.reachable or id(d) in chain_ids:
+                continue
+            # Keep dashes ahead of the chain tip within the forward road corridor.
+            vx, vz = d.X - p_end[0], d.Z - p_end[1]
+            fwd = float(vx * t_end[0] + vz * t_end[1])
+            lat = float(abs(vx * t_end[1] - vz * t_end[0]))
+            if fwd > 0.0 and lat <= ROAD_HALF_WIDTH:
+                continue
+            dist = dist_to_polyline(d.X, d.Z, ref)
+            if dist > 1.5 * P:
+                d.reachable = False
+                continue
+            if dist > 1.15 * P and d.oriented:
+                j = int(np.argmin(np.hypot(seg_mids[:, 0] - d.X, seg_mids[:, 1] - d.Z)))
+                align = abs(d.ux * float(seg_dirs[j, 0]) + d.uz * float(seg_dirs[j, 1]))
+                if align < misalign_cos:
+                    d.reachable = False
 
     # ---------------------------------------------------------------- chain
     def _seed_score(self, d: Dash) -> float:
-        score = -0.35 * d.Z / P - 0.6 * abs(d.X) / P
+        score = -0.55 * d.Z / P - 0.45 * abs(d.X) / P
         if self.prev_path is not None:
             score -= 1.2 * dist_to_polyline(d.X, d.Z, self.prev_path) / P
         score += 0.4 * min(d.contrast, 3.0) / 3.0
@@ -495,6 +554,14 @@ class BaseDashFinder:
                 ang_cost = abs(turn) / step_scale
             mis = 0.0
             ok = True
+            both_unoriented = (not cur.oriented) and (not cand.oriented)
+            continuing_turn = prev_dir is not None and st["prev_turn"] * turn > 0
+            if both_unoriented and not continuing_turn:
+                unoriented_lim = math.radians(25.0)
+            elif continuing_turn:
+                unoriented_lim = link_max
+            else:
+                unoriented_lim = math.radians(DASH_AXIS_MAX_DEG)
             for dd in (cur, cand):
                 if dd.oriented:
                     ang = math.acos(min(1.0, abs(ux * dd.ux + uz * dd.uz)))
@@ -502,7 +569,7 @@ class BaseDashFinder:
                         ok = False
                         break
                     mis += ang
-                elif abs(bend) > math.radians(20):
+                elif abs(bend) > unoriented_lim:
                     ok = False
                     break
             if not ok:
@@ -564,6 +631,43 @@ class BaseDashFinder:
                 best = beam[0]
         return best["chain"], best["cost"]
 
+    def _chain_is_backwards(self, chain: list[Dash]) -> bool:
+        """True if `chain` runs backwards toward the car or opposes `prev_path`."""
+        if len(chain) < 2:
+            return False
+        start, end = chain[0], chain[-1]
+        r_start = math.hypot(start.X, start.Z)
+        r_end = math.hypot(end.X, end.Z)
+        if end.Z < start.Z - 0.25 * P and r_end < r_start + 0.15 * P:
+            return True
+        if (
+            r_end < r_start - 0.5 * P
+            and end.Z < max(start.Z, 1.2 * P)
+            and chain[-1].Z < chain[-2].Z - 0.2 * P
+        ):
+            return True
+        if self.prev_path is not None and len(self.prev_path) >= 2 and self._prev_path_age <= 3:
+            pseg = np.diff(self.prev_path, axis=0)
+            plen = np.hypot(pseg[:, 0], pseg[:, 1])
+            good = plen > 1e-6
+            if np.any(good):
+                pdir = pseg[good] / plen[good, None]
+                pmid = 0.5 * (self.prev_path[:-1][good] + self.prev_path[1:][good])
+                dots = []
+                for a, b in zip(chain, chain[1:]):
+                    vx, vz = b.X - a.X, b.Z - a.Z
+                    vlen = math.hypot(vx, vz)
+                    if vlen < 1e-6:
+                        continue
+                    mx, mz = 0.5 * (a.X + b.X), 0.5 * (a.Z + b.Z)
+                    dists = np.hypot(pmid[:, 0] - mx, pmid[:, 1] - mz)
+                    j = int(np.argmin(dists))
+                    if dists[j] <= PREV_PATH_GATE:
+                        dots.append((vx * pdir[j, 0] + vz * pdir[j, 1]) / vlen)
+                if dots and float(np.mean(dots)) < -0.25:
+                    return True
+        return False
+
     def _build_chain(self, dashes: list[Dash], cam: GroundCamera) -> list[Dash]:
         self._gap_cache: dict = {}
         seeds = [d for d in dashes if d.Z <= SEED_RANGE and d.oriented and d.reachable]
@@ -577,6 +681,8 @@ class BaseDashFinder:
         best_value = -1e9
         for seed in seeds:
             chain, cost = self._grow(seed, dashes)
+            if self._chain_is_backwards(chain):
+                continue
             value = 1.0 * len(chain) - 0.7 * cost + 1.0 * self._seed_score(seed)
             if self.turn_hint and len(chain) >= 2:
                 dx, dz = chain[-1].X - chain[0].X, chain[-1].Z - chain[0].Z
@@ -645,15 +751,31 @@ class BaseDashFinder:
             direction, dist, bend, radius = corner
             span = math.radians(HUG_FULL_DEG - HUG_START_DEG)
             mag = float(np.clip((bend - math.radians(HUG_START_DEG)) / span, 0.0, 1.0))
+            inside = min(HUG_INSIDE, max(0.0, radius - HUG_MIN_RADIUS))
             if self.line_mode == "off":
                 want, self._hug_phase = 0.0, ""
-            elif dist > TURN_IN_DIST:
-                if self.line_mode == "racing":
-                    want, self._hug_phase = -direction * HUG_OUTSIDE * mag, "out"
+            elif self.line_mode == "inside":
+                # Preserve any existing straight-line offset already on the inside of
+                # the upcoming corner so approaching a turn never pulls the car outside.
+                if self._free * direction > 0.0:
+                    self._hug = float(np.clip(self._hug + self._free, -HUG_INSIDE, HUG_INSIDE))
+                    self._free = 0.0
+                if dist <= TURN_IN_DIST:
+                    want, self._hug_phase = direction * inside * mag, "in"
+                    hold_cap = min(STRAIGHT_TOLERANCE, inside)
                 else:
-                    want, self._hug_phase = 0.0, "wait"
+                    approach_span = 1.5 * P
+                    approach = float(np.clip((TURN_IN_DIST + approach_span - dist) / approach_span, 0.0, 1.0))
+                    want = direction * inside * mag * approach
+                    self._hug_phase = "in" if approach >= 0.35 else "wait"
+                    hold_cap = min(STRAIGHT_TOLERANCE, max(inside, 0.5 * P))
+                if self._hug * direction > 0.0:
+                    hold = min(abs(self._hug), hold_cap)
+                    if abs(want) < hold:
+                        want = direction * hold
+            elif dist > TURN_IN_DIST:
+                want, self._hug_phase = -direction * HUG_OUTSIDE * mag, "out"
             else:
-                inside = min(HUG_INSIDE, max(0.0, radius - HUG_MIN_RADIUS))
                 want, self._hug_phase = direction * inside * mag, "in"
         switching = want * self._hug < 0 or abs(want) > abs(self._hug)
         rate = HUG_ATTACK if switching else HUG_RELEASE

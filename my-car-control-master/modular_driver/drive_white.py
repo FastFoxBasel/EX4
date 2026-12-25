@@ -18,6 +18,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from modular_driver.config import GAIN_MAX
 from modular_driver.perception_white import WhiteDashFinder
 from modular_driver.runner import DriverVariant, main
 
@@ -28,6 +29,11 @@ WHITE_VARIANT = DriverVariant(
     mode_label="White Dashes",
     show_paint_feedback=True,
     cli_description="Follow the coloured toy-mat white centre dashes.",
+    default_gain=0.21 * GAIN_MAX,
+    default_turn_boost=6.0,
+    default_speed_shift=8,
+    default_line_mode="off",
+    default_steady_speed=True,
 )
 
 

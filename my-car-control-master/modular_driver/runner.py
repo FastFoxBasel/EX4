@@ -5,6 +5,7 @@ import argparse
 import csv
 import math
 import os
+import sys
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -21,8 +22,10 @@ from .config import (
     AUTO_SPEED_MIN_SHIFT,
     AUTO_SPEED_SHIFT_STEP,
     BACKUP_ENABLED,
+    BACKUP_SPEED_LEVEL,
     BACKUP_SPEED_LEVELS,
     CENTER,
+    DEFAULT_SPEED_SHIFT,
     DEFAULT_TRIM,
     FRAME_STALL_SECONDS,
     GAIN_MAX,
@@ -42,7 +45,7 @@ from .config import (
 )
 from .controller import LapController
 from .display import create_minimap, draw_view
-from .hardware import SafeSender
+from .hardware import AlreadyRunningError, SafeSender, SingleInstanceLock
 from .models import Command
 from .perception_auto import AdaptiveDashFinder, MatColorScanner
 from .perception_base import BaseDashFinder
@@ -139,11 +142,16 @@ class DriverVariant:
     default_flex_dashes: bool | None = None
     extra_top_view: float = 0.0
     live_tuning: bool = False
+    white_variant: DriverVariant | None = None
+    black_variant: DriverVariant | None = None
 
 
 def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     """Execute the live or offline driving loop for a given `DriverVariant`."""
     offline = args.video is not None
+    instance_lock: SingleInstanceLock | None = None
+    if not offline:
+        instance_lock = SingleInstanceLock(label=variant.window_name).acquire()
     source = args.video if offline else RTSP_URL
     extra_top_ref = [float(variant.extra_top_view)]
 
@@ -159,6 +167,8 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         fps_src = cap.get(cv2.CAP_PROP_FPS) or 30.0
     elif not camera.start():
         camera.release()
+        if instance_lock is not None:
+            instance_lock.release()
         raise RuntimeError(f"Could not open the car camera: {RTSP_URL}")
 
     car = None
@@ -234,7 +244,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     finder, extra_top_ref=extra_top_ref, controller=controller
                 )
         if tuning_panel is None:
-            tuning_panel = build_auto_speed_tuning_panel(controller, finder=finder)
+            tuning_panel = build_auto_speed_tuning_panel(controller, finder=lambda: finder)
     if not args.no_window:
         cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
         init_w = 1360 if (tuning_panel is not None and tuning_panel.visible) else 1080
@@ -352,7 +362,35 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     print("Disarm first (X/Space) before pressing D to re-scan colours.")
                 else:
                     scanner.reset()
-                    if isinstance(finder, AdaptiveDashFinder):
+                    if variant.white_variant is not None or variant.black_variant is not None:
+                        prev_center = finder.center_adjust_pct
+                        finder = variant.finder_factory()
+                        finder.line_mode = args.line if args.line is not None else default_line
+                        finder.flex_dashes = False
+                        finder.center_adjust_pct = prev_center
+                        default_gain = variant.default_gain if variant.default_gain is not None else STEER_GAIN
+                        controller.gain = default_gain
+                        controller.speed_shift = (
+                            variant.default_speed_shift
+                            if variant.default_speed_shift is not None
+                            else DEFAULT_SPEED_SHIFT
+                        )
+                        if args.turn_boost is not None:
+                            controller.turn_boost = max(0.0, args.turn_boost)
+                        elif variant.default_turn_boost is not None:
+                            controller.turn_boost = max(0.0, float(variant.default_turn_boost))
+                        else:
+                            controller.turn_boost = float(TURN_BOOST)
+                        controller.steady_speed = args.steady_speed or default_steady
+                        controller.backup_enabled = default_backup and not args.no_backup
+                        controller.backup_speed = (
+                            variant.default_backup_speed
+                            if variant.default_backup_speed is not None
+                            else BACKUP_SPEED_LEVEL
+                        )
+                        extra_top_ref[0] = float(variant.extra_top_view)
+                        minimap.show_paint_feedback = variant.show_paint_feedback
+                    elif isinstance(finder, AdaptiveDashFinder):
                         finder.clear_profile()
                     minimap.mode_label = variant.mode_label
                     print("Re-scanning path colours...")
@@ -506,16 +544,67 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 scan_progress = (scan.progress, scan.total)
                 if scan.locked_profile is not None:
                     prof = scan.locked_profile
-                    if isinstance(finder, AdaptiveDashFinder):
-                        finder.set_profile(prof)
-                    finder.set_horizon(scan.best_horizon)
-                    minimap.mode_label = f"Auto: {prof.short_label}"
-                    print(
-                        f"[AUTO-COLOR] Locked: {prof.short_label} "
-                        f"(road Lab=({prof.road_lab[0]:.0f},{prof.road_lab[1]:.0f},{prof.road_lab[2]:.0f}), "
-                        f"dash Lab=({prof.dash_lab[0]:.0f},{prof.dash_lab[1]:.0f},{prof.dash_lab[2]:.0f}), "
-                        f"sep={prof.color_sep:.1f})"
+                    dispatched = (
+                        variant.white_variant
+                        if prof.polarity == "bright"
+                        else variant.black_variant
                     )
+                    if dispatched is not None:
+                        prev_line = finder.line_mode
+                        prev_center = finder.center_adjust_pct
+                        finder = dispatched.finder_factory()
+                        if args.line is not None:
+                            finder.line_mode = args.line
+                        elif dispatched.default_line_mode is not None:
+                            finder.line_mode = dispatched.default_line_mode
+                        else:
+                            finder.line_mode = prev_line
+                        finder.flex_dashes = (
+                            bool(dispatched.default_flex_dashes)
+                            if dispatched.default_flex_dashes is not None
+                            else False
+                        )
+                        finder.center_adjust_pct = prev_center
+                        finder.set_horizon(scan.best_horizon)
+                        if dispatched.default_gain is not None:
+                            default_gain = float(dispatched.default_gain)
+                            controller.gain = default_gain
+                        if dispatched.default_speed_shift is not None:
+                            controller.speed_shift = int(dispatched.default_speed_shift)
+                        if args.turn_boost is None and dispatched.default_turn_boost is not None:
+                            controller.turn_boost = max(0.0, float(dispatched.default_turn_boost))
+                        if not args.steady_speed and dispatched.default_steady_speed is not None:
+                            controller.steady_speed = bool(dispatched.default_steady_speed)
+                        if not args.no_backup and dispatched.default_backup_enabled is not None:
+                            controller.backup_enabled = bool(dispatched.default_backup_enabled)
+                        if dispatched.default_backup_speed is not None:
+                            controller.backup_speed = int(dispatched.default_backup_speed)
+                        if dispatched.extra_top_view and not variant.extra_top_view:
+                            extra_top_ref[0] = float(dispatched.extra_top_view)
+                        minimap.show_paint_feedback = dispatched.show_paint_feedback
+                        minimap.mode_label = f"Auto ({dispatched.mode_label}): {prof.short_label}"
+                        logic_src = (
+                            "drive_white.py (WHITE_VARIANT)"
+                            if prof.polarity == "bright"
+                            else "drive_black.py (BLACK_VARIANT)"
+                        )
+                        print(
+                            f"[AUTO-COLOR] Locked: {prof.short_label} -> loaded {logic_src} "
+                            f"(road Lab=({prof.road_lab[0]:.0f},{prof.road_lab[1]:.0f},{prof.road_lab[2]:.0f}), "
+                            f"dash Lab=({prof.dash_lab[0]:.0f},{prof.dash_lab[1]:.0f},{prof.dash_lab[2]:.0f}), "
+                            f"sep={prof.color_sep:.1f})"
+                        )
+                    else:
+                        if isinstance(finder, AdaptiveDashFinder):
+                            finder.set_profile(prof)
+                        finder.set_horizon(scan.best_horizon)
+                        minimap.mode_label = f"Auto: {prof.short_label}"
+                        print(
+                            f"[AUTO-COLOR] Locked: {prof.short_label} "
+                            f"(road Lab=({prof.road_lab[0]:.0f},{prof.road_lab[1]:.0f},{prof.road_lab[2]:.0f}), "
+                            f"dash Lab=({prof.dash_lab[0]:.0f},{prof.dash_lab[1]:.0f},{prof.dash_lab[2]:.0f}), "
+                            f"sep={prof.color_sep:.1f})"
+                        )
                     if offline:
                         print("[AUTO-COLOR] Offline video test: arming now.")
                         controller.arm(now)
@@ -661,6 +750,8 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 target_size=last_canvas_size,
             )
             cv2.destroyAllWindows()
+            if instance_lock is not None:
+                instance_lock.release()
 
 
 def latency_test(args: argparse.Namespace) -> None:
@@ -758,7 +849,11 @@ def main(variant: DriverVariant) -> None:
     else:
         accel.disable_gpu()
         print("CPU mode (add --gpu to use OpenCL)")
-    if args.latency_test:
-        latency_test(args)
-    else:
-        run(args, variant)
+    try:
+        if args.latency_test:
+            latency_test(args)
+        else:
+            run(args, variant)
+    except AlreadyRunningError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)

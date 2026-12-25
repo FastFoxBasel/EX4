@@ -179,6 +179,7 @@ STREAM_OPTIONS = (
 
 WORK_WIDTH = 424
 CROP_TOP_FRACTION = None
+CROP_BELOW_HORIZON = 0.015  # start camera view slightly below HORIZON_FRACTION
 CROP_MARGIN_PX = 2
 SHOW = 2  # display scale over the work resolution
 
@@ -186,7 +187,7 @@ SHOW = 2  # display scale over the work resolution
 # Shared dash detection & chaining thresholds
 # =============================================================================
 WHITE_SATURATION_MAX = 95
-MAX_RANGE = 4.5 * P
+MAX_RANGE = 5.2 * P
 SEED_RANGE = 2.6 * P
 SHAPE_RANGE = 2.8 * P
 MIN_CONTRAST = 1.60
@@ -205,13 +206,13 @@ ROAD_OK_FRACTION = 0.65
 
 LINK_TOL = 0.35
 FIRST_LINK_TOL = 0.45
-FIRST_LINK_MAX_DEG = 65.0
+FIRST_LINK_MAX_DEG = 92.0
 FIRST_LINK_TURN_DEG = 110.0
 TURN_HINT_WEIGHT = 1.5
 JOIN_AHEAD = 1.0 * P
-LINK_MAX_DEG = 45.0
-DASH_AXIS_MAX_DEG = 35.0
-ZIGZAG_DEG = 15.0
+LINK_MAX_DEG = 60.0
+DASH_AXIS_MAX_DEG = 50.0
+ZIGZAG_DEG = 25.0
 CHAIN_TURN_MAX_DEG = 135.0
 PREV_PATH_GATE = 1.0 * P
 
@@ -393,6 +394,7 @@ __all__ = [
     "STREAM_OPTIONS",
     "WORK_WIDTH",
     "CROP_TOP_FRACTION",
+    "CROP_BELOW_HORIZON",
     "CROP_MARGIN_PX",
     "SHOW",
     "WHITE_SATURATION_MAX",

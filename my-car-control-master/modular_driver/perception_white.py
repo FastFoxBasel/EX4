@@ -52,7 +52,11 @@ class WhiteDashFinder(BaseDashFinder):
             self._paint_masks[name] = mask * 255
             self._paint_touch[name] = cv2.dilate(mask, np.ones((k, k), np.uint8)) > 0
             block |= mask
-        self._paint_block = cv2.dilate(block, np.ones((3, 3), np.uint8)) > 0
+        # Seal narrow gaps between adjacent rumble blocks / alternating curb stripes
+        # for path reachability without expanding the tight blob-touching masks above.
+        close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        closed = cv2.morphologyEx(block, cv2.MORPH_CLOSE, close_k)
+        self._paint_block = cv2.dilate(closed, np.ones((3, 3), np.uint8)) > 0
 
     def _touching_paint(self, blob: np.ndarray, x0: int, y0: int) -> str | None:
         """Return 'curb' / 'grass' / 'sand' if `blob` touches that paint, else None."""

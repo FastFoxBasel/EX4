@@ -11,6 +11,7 @@ import numpy as np
 
 from . import accel
 from .config import (
+    CROP_BELOW_HORIZON,
     CROP_MARGIN_PX,
     CROP_TOP_FRACTION,
     FOCAL_FRACTION,
@@ -83,8 +84,10 @@ def crop_top_fraction(
     else:
         work_h = height * WORK_WIDTH / float(width)
         crop_horizon = max(HORIZON_MIN, HORIZON_FRACTION - HORIZON_STEP)
-        first = crop_horizon * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
-        base = first / work_h
+        y_min_frac = (
+            crop_horizon * work_h + FOCAL_FRACTION * WORK_WIDTH / MAX_RANGE - CROP_MARGIN_PX
+        ) / work_h
+        base = min(HORIZON_FRACTION + CROP_BELOW_HORIZON, y_min_frac)
     return float(np.clip(base - extra_top_fraction, 0.0, 0.95))
 
 
@@ -98,7 +101,7 @@ def prepare_frame(
     work = cv2.resize(
         accel.to_device(frame[top:]),   # GPU (OpenCL) in --gpu mode, else plain numpy
         (WORK_WIDTH, int(round((h0 - top) * scale))),
-        interpolation=cv2.INTER_LINEAR,
+        interpolation=cv2.INTER_AREA,
     )
     return PreparedFrame(accel.to_host(work), h0 * scale, top * scale)
 

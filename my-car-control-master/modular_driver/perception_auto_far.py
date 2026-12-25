@@ -249,7 +249,7 @@ class FarAdaptiveDashFinder(AdaptiveDashFinder):
         xs, ys = cam.to_image(np.asarray(X, np.float64), np.asarray(Z, np.float64))
         xi = np.round(np.atleast_1d(xs)).astype(int)
         yi = np.round(np.atleast_1d(ys)).astype(int)
-        valid = (xi >= 0) & (xi < cam.width) & (yi >= int(cam.y_h) + 2) & (yi < cam.height)
+        valid = (xi >= 0) & (xi < cam.width) & (yi >= max(0, int(cam.y_h) + 2)) & (yi < cam.height)
         if not np.any(valid):
             return None
         lab_px = self._lab_s[yi[valid], xi[valid]]
