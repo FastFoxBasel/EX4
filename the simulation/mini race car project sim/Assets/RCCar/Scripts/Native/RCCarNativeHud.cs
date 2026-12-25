@@ -253,6 +253,8 @@ namespace RCCar.Native
                 case "BACKUP": return new Color(0.95f, 0.45f, 0.98f);
                 case "MANUAL": return new Color(0.45f, 0.85f, 1.0f);
                 case "SCANNING": return new Color(0.98f, 0.82f, 0.35f);
+                case "BRIDGE_IDLE": return new Color(0.40f, 0.86f, 1.0f);
+                case "BRIDGE_WAIT": return new Color(0.98f, 0.80f, 0.32f);
                 default: return new Color(0.78f, 0.82f, 0.88f);
             }
         }
@@ -524,13 +526,36 @@ namespace RCCar.Native
                 ? driver.Scanner.Profile.ShortLabel
                 : $"Scanning ({driver.ScanProgress}/{driver.ScanTotal})";
 
+            bool bridgeMode = driver.IsPythonBridgeMode;
+            string modeLabel = bridgeMode ? "MODE: PYTHON VIDEO BRIDGE" : "MODE: NATIVE C#";
+
             // 1. Draw full-screen Game View vision overlay FIRST so UI panels sit cleanly on top
             if (showFullScreenVisionOverlay && !physicsController.ShowingOverview)
-                DrawFullScreenVisionOverlay(perc, badgeState, profileLbl);
+            {
+                if (bridgeMode)
+                {
+                    float barH = 34f;
+                    Rect barRect = new Rect(0f, Screen.height - barH, Screen.width, barH);
+                    GUI.DrawTexture(barRect, _bottomBarBgTex);
+
+                    Color badgeCol = StateColor(badgeState);
+                    Color prevCol = GUI.color;
+                    GUI.color = badgeCol;
+                    GUI.Label(new Rect(14f, barRect.y, 130f, barH), badgeState, _bottomBarStyle);
+                    GUI.color = prevCol;
+
+                    string bridgeDetail = $"{modeLabel}   |   {driver.StatusText}";
+                    GUI.Label(new Rect(148f, barRect.y, Screen.width - 162f, barH), bridgeDetail, _bottomBarStyle);
+                }
+                else
+                {
+                    DrawFullScreenVisionOverlay(perc, badgeState, profileLbl);
+                }
+            }
 
             // 2. Top-Left Control & Tuning Panel (enlarged, collapsible via [-] / [+] or H)
-            float topW = controlsExpanded ? 420f : 290f;
-            float topH = controlsExpanded ? 424f : 70f;
+            float topW = controlsExpanded ? 430f : 310f;
+            float topH = controlsExpanded ? (bridgeMode ? 360f : 464f) : 92f;
             float topPanelBottom = 12f + topH;
             GUILayout.BeginArea(new Rect(12f, 12f, topW, topH), _panelStyle);
 
@@ -547,6 +572,10 @@ namespace RCCar.Native
             GUI.backgroundColor = prevBtnColor;
             GUILayout.EndHorizontal();
 
+            GUI.color = bridgeMode ? new Color(0.40f, 0.88f, 1.0f) : new Color(0.48f, 0.96f, 0.62f);
+            GUILayout.Label(modeLabel, _headerStyle);
+            GUI.color = Color.white;
+
             string lapCur = _lapTimerRunning ? $"{Time.time - _currentLapStart:0.0}s" : "--";
             string lapBest = _bestLapTime < 1e6f ? $"{_bestLapTime:0.0}s" : "--";
             GUILayout.Label($"Laps: {_lapCount}   Cur: {lapCur}   Best: {lapBest}", _labelStyle);
@@ -554,42 +583,71 @@ namespace RCCar.Native
             if (controlsExpanded)
             {
                 GUILayout.Space(4);
-                GUILayout.Label($"Color: {profileLbl}   Chain: {(perc != null ? perc.ChainCount : 0)}", _smallStyle);
-                GUILayout.Label($"Curv: {(perc != null ? perc.Curvature : 0f):+0.00;-0.00;0.00}   Vision: {driver.VisionProcMs:0.0} ms ({driver.VisionFps:0.0} fps)", _smallStyle);
+                if (bridgeMode)
+                {
+                    string udpState = driver.UdpLinkActive ? "ACTIVE" : "WAITING";
+                    GUILayout.Label($"MJPEG: {driver.StreamUrl}", _smallStyle);
+                    GUILayout.Label($"Clients: {driver.StreamClientCount}   Stream: {driver.StreamFps:0.0} fps   Cam: {(physicsController.ShowingOverview ? "SKY" : "FPV")}", _smallStyle);
+                    GUILayout.Label($"UDP Link: {udpState}   Packets: {driver.UdpPacketCount}   Cmd: W={cmd.Steering} S={cmd.Throttle}", _smallStyle);
 
-                GUILayout.Space(6);
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button(driver.IsArmed ? "Stop (A)" : "Arm (A)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleArm();
-                if (GUILayout.Button("Re-Scan (D)", _buttonStyle, GUILayout.Height(26f))) driver.RescanColors();
-                if (GUILayout.Button("Reset (R)", _buttonStyle, GUILayout.Height(26f))) physicsController.ResetToSpawn();
-                GUILayout.EndHorizontal();
+                    GUILayout.Space(6);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Mode (M)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleControlMode();
+                    if (GUILayout.Button("Reset (R)", _buttonStyle, GUILayout.Height(26f))) physicsController.ResetToSpawn();
+                    if (GUILayout.Button("Cam (Tab)", _buttonStyle, GUILayout.Height(26f))) physicsController.ToggleCamera();
+                    GUILayout.EndHorizontal();
 
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button($"Auto-Spd: {(ctrl.AutoSpeed ? "ON" : "OFF")} (U)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleAutoSpeed();
-                if (GUILayout.Button($"Steady: {(ctrl.SteadySpeed ? "ON" : "OFF")}", _buttonStyle, GUILayout.Height(26f))) ctrl.SteadySpeed = !ctrl.SteadySpeed;
-                GUILayout.EndHorizontal();
+                    GUILayout.Space(6);
+                    GUILayout.Label($"Max Speed: {physicsController.maxForwardSpeed:0.00} m/s", _labelStyle);
+                    physicsController.maxForwardSpeed = GUILayout.HorizontalSlider(physicsController.maxForwardSpeed, 1.5f, 5.0f);
 
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button($"Backup: {(ctrl.BackupEnabled ? "ON" : "OFF")}", _buttonStyle, GUILayout.Height(26f))) ctrl.BackupEnabled = !ctrl.BackupEnabled;
-                if (GUILayout.Button($"Line: {driver.Finder.LineMode}", _buttonStyle, GUILayout.Height(26f))) driver.CycleLineMode();
-                if (GUILayout.Button("Cam (Tab)", _buttonStyle, GUILayout.Height(26f))) physicsController.ToggleCamera();
-                GUILayout.EndHorizontal();
+                    GUILayout.Label($"Speed / Tick: {driver.speedPerTick:0.000} m/s", _labelStyle);
+                    driver.speedPerTick = GUILayout.HorizontalSlider(driver.speedPerTick, 0.09f, 0.20f);
 
-                GUILayout.Space(6);
-                GUILayout.Label($"Steer Gain: {ctrl.Gain:0}", _labelStyle);
-                ctrl.Gain = GUILayout.HorizontalSlider(ctrl.Gain, 60f, 400f);
+                    GUILayout.Space(6);
+                    GUILayout.Label("FPV streams continuously even in Sky view (Tab).", _smallStyle);
+                    GUILayout.Label("M: switch mode | WASD: manual | Space: brake | H: panel | Esc: exit", _smallStyle);
+                }
+                else
+                {
+                    GUILayout.Label($"Color: {profileLbl}   Chain: {(perc != null ? perc.ChainCount : 0)}", _smallStyle);
+                    GUILayout.Label($"Curv: {(perc != null ? perc.Curvature : 0f):+0.00;-0.00;0.00}   Vision: {driver.VisionProcMs:0.0} ms ({driver.VisionFps:0.0} fps)", _smallStyle);
 
-                GUILayout.Label($"Speed Shift: {ctrl.SpeedShift:+0;-0;0}   (Flex: {(driver.Finder.FlexDashes ? "ON" : "OFF")})", _labelStyle);
-                ctrl.SpeedShift = Mathf.RoundToInt(GUILayout.HorizontalSlider(ctrl.SpeedShift, -10f, 20f));
+                    GUILayout.Space(6);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button(driver.IsArmed ? "Stop (A)" : "Arm (A)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleArm();
+                    if (GUILayout.Button("Re-Scan (D)", _buttonStyle, GUILayout.Height(26f))) driver.RescanColors();
+                    if (GUILayout.Button("Reset (R)", _buttonStyle, GUILayout.Height(26f))) physicsController.ResetToSpawn();
+                    GUILayout.EndHorizontal();
 
-                GUILayout.Label($"Max Speed: {physicsController.maxForwardSpeed:0.00} m/s", _labelStyle);
-                physicsController.maxForwardSpeed = GUILayout.HorizontalSlider(physicsController.maxForwardSpeed, 1.5f, 5.0f);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button($"Auto-Spd: {(ctrl.AutoSpeed ? "ON" : "OFF")} (U)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleAutoSpeed();
+                    if (GUILayout.Button($"Steady: {(ctrl.SteadySpeed ? "ON" : "OFF")}", _buttonStyle, GUILayout.Height(26f))) ctrl.SteadySpeed = !ctrl.SteadySpeed;
+                    if (GUILayout.Button("Mode (M)", _buttonStyle, GUILayout.Height(26f))) driver.ToggleControlMode();
+                    GUILayout.EndHorizontal();
 
-                GUILayout.Label($"Speed / Tick: {driver.speedPerTick:0.000} m/s", _labelStyle);
-                driver.speedPerTick = GUILayout.HorizontalSlider(driver.speedPerTick, 0.09f, 0.20f);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button($"Backup: {(ctrl.BackupEnabled ? "ON" : "OFF")}", _buttonStyle, GUILayout.Height(26f))) ctrl.BackupEnabled = !ctrl.BackupEnabled;
+                    if (GUILayout.Button($"Line: {driver.Finder.LineMode}", _buttonStyle, GUILayout.Height(26f))) driver.CycleLineMode();
+                    if (GUILayout.Button("Cam (Tab)", _buttonStyle, GUILayout.Height(26f))) physicsController.ToggleCamera();
+                    GUILayout.EndHorizontal();
 
-                GUILayout.Space(4);
-                GUILayout.Label("WASD/Arrows: manual | Space: brake | H: panel | Esc: exit", _smallStyle);
+                    GUILayout.Space(6);
+                    GUILayout.Label($"Steer Gain: {ctrl.Gain:0}", _labelStyle);
+                    ctrl.Gain = GUILayout.HorizontalSlider(ctrl.Gain, 60f, 400f);
+
+                    GUILayout.Label($"Speed Shift: {ctrl.SpeedShift:+0;-0;0}   (Flex: {(driver.Finder.FlexDashes ? "ON" : "OFF")})", _labelStyle);
+                    ctrl.SpeedShift = Mathf.RoundToInt(GUILayout.HorizontalSlider(ctrl.SpeedShift, -10f, 20f));
+
+                    GUILayout.Label($"Max Speed: {physicsController.maxForwardSpeed:0.00} m/s", _labelStyle);
+                    physicsController.maxForwardSpeed = GUILayout.HorizontalSlider(physicsController.maxForwardSpeed, 1.5f, 5.0f);
+
+                    GUILayout.Label($"Speed / Tick: {driver.speedPerTick:0.000} m/s", _labelStyle);
+                    driver.speedPerTick = GUILayout.HorizontalSlider(driver.speedPerTick, 0.09f, 0.20f);
+
+                    GUILayout.Space(4);
+                    GUILayout.Label("M: mode | WASD/Arrows: manual | Space: brake | H: panel | Esc: exit", _smallStyle);
+                }
             }
             GUILayout.EndArea();
 
@@ -597,8 +655,8 @@ namespace RCCar.Native
             if (showWheelTelemetry)
                 DrawWheelTelemetryCluster(topPanelBottom);
 
-            // 4. Top-Right Vision PIP (only when viewing Overview Camera via Tab)
-            if (showVisionPip && physicsController.ShowingOverview && driver.OverlayTexture != null)
+            // 4. Top-Right Vision PIP (only when viewing Overview Camera via Tab in Native C# mode)
+            if (!bridgeMode && showVisionPip && physicsController.ShowingOverview && driver.OverlayTexture != null)
             {
                 float pipW = 360f;
                 float pipH = 202f;

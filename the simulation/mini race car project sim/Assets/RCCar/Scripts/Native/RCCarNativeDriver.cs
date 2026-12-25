@@ -6,17 +6,30 @@ using UnityEngine.Rendering;
 
 namespace RCCar.Native
 {
+    public enum DriverControlMode
+    {
+        NativeCSharp = 0,
+        PythonVideoBridge = 1
+    }
+
     /// <summary>
-    /// Fully self-contained native Unity C# autonomous driver.
-    /// Captures FPVCamera directly via RenderTexture + AsyncGPUReadback (zero Python, zero MJPEG/UDP),
-    /// runs MatColorScanner / AdaptiveDashFinder / NativeLapController, drives RCCarPhysicsController,
-    /// and maintains a reusable overlay preview Texture2D for the in-Unity HUD.
+    /// Hybrid Unity RC car driver supporting two live modes (toggleable with 'M' or HUD):
+    /// 1. PythonVideoBridge (default): streams FPVCamera over HTTP MJPEG (127.0.0.1:23459) to
+    ///    Python modular_driver / smart_driver and applies incoming 16-byte UDP drive packets
+    ///    (127.0.0.1:23458) to RCCarPhysicsController, matching the physical WiFi RC car architecture.
+    /// 2. NativeCSharp: captures FPVCamera directly via RenderTexture + AsyncGPUReadback, runs
+    ///    MatColorScanner / AdaptiveDashFinder / NativeLapController in C#, and drives physics.
     /// </summary>
     public class RCCarNativeDriver : MonoBehaviour
     {
         [Header("References")]
         public Camera fpvCamera;
         public RCCarPhysicsController physicsController;
+        public FpvCameraMjpegStreamer mjpegStreamer;
+        public RCCarUdpReceiver udpReceiver;
+
+        [Header("Control Mode")]
+        public DriverControlMode controlMode = DriverControlMode.PythonVideoBridge;
 
         [Header("Capture Settings")]
         public int captureWidth = 640;
@@ -41,6 +54,12 @@ namespace RCCar.Native
         public string StatusText { get; private set; } = "Initializing scanner...";
         public bool IsLocked => Scanner != null && Scanner.Locked;
         public bool IsArmed => Controller != null && Controller.Armed;
+        public bool IsPythonBridgeMode => controlMode == DriverControlMode.PythonVideoBridge;
+        public bool UdpLinkActive => udpReceiver != null && udpReceiver.HasActiveLink;
+        public long UdpPacketCount => udpReceiver != null ? udpReceiver.PacketCount : 0L;
+        public int StreamClientCount => mjpegStreamer != null ? mjpegStreamer.ConnectedClients : 0;
+        public string StreamUrl => mjpegStreamer != null ? mjpegStreamer.StreamUrl : "http://127.0.0.1:23459/stream.mjpg";
+        public float StreamFps => mjpegStreamer != null ? mjpegStreamer.ActualStreamFps : 0f;
         public int ScanProgress { get; private set; }
         public int ScanTotal { get; private set; } = NativeDriverConfig.AutoScanConfirmFrames;
         public double VisionProcMs { get; private set; }
@@ -77,12 +96,33 @@ namespace RCCar.Native
             Application.runInBackground = true;
             if (fpvCamera == null) fpvCamera = GetComponentInChildren<Camera>(true);
             if (physicsController == null) physicsController = GetComponent<RCCarPhysicsController>();
+            if (mjpegStreamer == null) mjpegStreamer = GetComponent<FpvCameraMjpegStreamer>();
+            if (udpReceiver == null) udpReceiver = GetComponent<RCCarUdpReceiver>();
 
             Scanner = new MatColorScanner(scanConfirmFrames, scanWindow);
             Finder = new AdaptiveDashFinder();
             Controller = new NativeLapController();
-            LastCommand = new DriverCommand(NativeDriverConfig.Center, NativeDriverConfig.ThrottleStop, 0f, "SCANNING", "align car with dashes");
             ScanTotal = scanConfirmFrames;
+
+            if (controlMode == DriverControlMode.PythonVideoBridge)
+            {
+                StatusText = $"Python Video Bridge: waiting for UDP packets | {StreamUrl}";
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    "BRIDGE_WAIT",
+                    StatusText);
+            }
+            else
+            {
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    "SCANNING",
+                    "align car with dashes");
+            }
 
             if (physicsController != null)
                 physicsController.OnReset += HandleCarReset;
@@ -215,9 +255,45 @@ namespace RCCar.Native
             Finder.LineMode = (LineMode)(((int)Finder.LineMode + 1) % 3);
         }
 
+        public void ToggleControlMode()
+        {
+            controlMode = controlMode == DriverControlMode.PythonVideoBridge
+                ? DriverControlMode.NativeCSharp
+                : DriverControlMode.PythonVideoBridge;
+
+            physicsController?.ClearAutonomousCommand();
+
+            if (controlMode == DriverControlMode.PythonVideoBridge)
+            {
+                Controller?.Disarm();
+                if (mjpegStreamer != null && !mjpegStreamer.IsStreaming)
+                    mjpegStreamer.StartStreaming();
+                if (udpReceiver != null)
+                    udpReceiver.StartListening();
+
+                StatusText = $"Python Video Bridge: waiting for UDP packets | {StreamUrl}";
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    "BRIDGE_WAIT",
+                    StatusText);
+            }
+            else
+            {
+                StatusText = IsLocked ? "Native C# ready (press A to arm)" : "Scanning road colors...";
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    IsLocked ? "DISARMED" : "SCANNING",
+                    StatusText);
+            }
+        }
+
         private void HandleCarReset()
         {
-            if (Controller != null && Controller.Armed)
+            if (controlMode == DriverControlMode.NativeCSharp && Controller != null && Controller.Armed)
                 Controller.Arm(Time.timeAsDouble);
             else
                 physicsController?.ClearAutonomousCommand();
@@ -228,14 +304,26 @@ namespace RCCar.Native
             Keyboard kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.aKey.wasPressedThisFrame && !kb.wKey.isPressed && !kb.sKey.isPressed)
-                    ToggleArm();
-                if (kb.dKey.wasPressedThisFrame && !Controller.Armed && !kb.wKey.isPressed && !kb.sKey.isPressed)
-                    RescanColors();
-                if (kb.uKey.wasPressedThisFrame)
-                    ToggleAutoSpeed();
-                if (kb.fKey.wasPressedThisFrame)
-                    ToggleFlexDashes();
+                if (kb.mKey.wasPressedThisFrame)
+                    ToggleControlMode();
+
+                if (controlMode == DriverControlMode.NativeCSharp)
+                {
+                    if (kb.aKey.wasPressedThisFrame && !kb.wKey.isPressed && !kb.sKey.isPressed)
+                        ToggleArm();
+                    if (kb.dKey.wasPressedThisFrame && !Controller.Armed && !kb.wKey.isPressed && !kb.sKey.isPressed)
+                        RescanColors();
+                    if (kb.uKey.wasPressedThisFrame)
+                        ToggleAutoSpeed();
+                    if (kb.fKey.wasPressedThisFrame)
+                        ToggleFlexDashes();
+                }
+            }
+
+            if (controlMode == DriverControlMode.PythonVideoBridge)
+            {
+                UpdatePythonBridge();
+                return;
             }
 
             // Process any freshly completed GPU readback
@@ -262,8 +350,57 @@ namespace RCCar.Native
             }
         }
 
+        private void UpdatePythonBridge()
+        {
+            if (udpReceiver == null)
+            {
+                physicsController?.ClearAutonomousCommand();
+                StatusText = "Python Video Bridge: RCCarUdpReceiver component missing";
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    "BRIDGE_WAIT",
+                    StatusText);
+                return;
+            }
+
+            udpReceiver.GetSnapshot(out int steerByte, out int thrByte, out bool active, out long pkts);
+            if (active)
+            {
+                float steerNorm = Mathf.Clamp((steerByte - NativeDriverConfig.Center) / 96f, -1f, 1f);
+                float rawSpeed = (thrByte - NativeDriverConfig.ThrottleStop) * speedPerTick;
+                float targetSpeed = physicsController != null
+                    ? Mathf.Clamp(rawSpeed, -physicsController.maxReverseSpeed, physicsController.maxForwardSpeed)
+                    : rawSpeed;
+
+                physicsController?.SetAutonomousCommand(steerNorm, targetSpeed);
+
+                bool moving = Mathf.Abs(thrByte - NativeDriverConfig.ThrottleStop) > 0;
+                string state = moving ? "TRACK" : "BRIDGE_IDLE";
+                StatusText = $"UDP steer={steerByte} thr={thrByte} ({pkts} pkts) | MJPEG {StreamClientCount} client(s) @ {StreamFps:0.0} fps";
+                LastCommand = new DriverCommand(steerByte, thrByte, steerNorm, state, StatusText);
+            }
+            else
+            {
+                physicsController?.ClearAutonomousCommand();
+                StatusText = pkts > 0
+                    ? $"UDP timeout ({pkts} pkts rx) | MJPEG {StreamClientCount} client(s) -> {StreamUrl}"
+                    : $"Waiting for Python driver on UDP {udpReceiver.listenPort} | {StreamUrl}";
+                LastCommand = new DriverCommand(
+                    NativeDriverConfig.Center,
+                    NativeDriverConfig.ThrottleStop,
+                    0f,
+                    "BRIDGE_WAIT",
+                    StatusText);
+            }
+        }
+
         private void LateUpdate()
         {
+            if (controlMode == DriverControlMode.PythonVideoBridge)
+                return;
+
             if (fpvCamera == null || _renderRt == null || _downRt == null)
                 return;
 

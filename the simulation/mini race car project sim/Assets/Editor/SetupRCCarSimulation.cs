@@ -5,10 +5,11 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Wires BlackBroncoRC in Assets/Scenes/simScene.unity to the 100% self-contained
-/// native Unity C# simulation (Rigidbody + 4 WheelColliders + RCCarPhysicsController
-/// + RCCarNativeDriver + RCCarNativeHud), removing any legacy Python bridge components
-/// while preserving all 3D city buildings/streetlamps in the scene.
+/// Wires BlackBroncoRC in Assets/Scenes/simScene.unity to the hybrid Unity 6 RC car
+/// simulation: Rigidbody + 4 WheelColliders (RCCarPhysicsController with Tab FPV/Sky
+/// toggle), FpvCameraMjpegStreamer (127.0.0.1:23459), RCCarUdpReceiver (127.0.0.1:23458),
+/// RCCarNativeDriver (supporting both PythonVideoBridge and NativeCSharp via 'M'), and
+/// RCCarNativeHud, while preserving all 3D city buildings/streetlamps in the scene.
 /// </summary>
 [InitializeOnLoad]
 public static class SetupRCCarSimulation
@@ -17,7 +18,7 @@ public static class SetupRCCarSimulation
     private const string CarObjectName = "BlackBroncoRC";
     private const string SpawnPointName = "CarSpawnPoint";
     private const string PrefabPath = "Assets/RCCar/Prefabs/BlackBroncoRC.prefab";
-    private const string AutoSetupSessionKey = "RCNativeSimSetup_Done_v2";
+    private const string AutoSetupSessionKey = "RCHybridSimSetup_Done_v3";
 
     private const float RoadTopY = 0.015f;
     private const float CarScale = 0.76f;
@@ -51,26 +52,30 @@ public static class SetupRCCarSimulation
             return;
 
         bool hasLegacy =
-            car.GetComponent<RCCarSimController>() != null ||
-            car.GetComponent<RCCarUdpReceiver>() != null ||
-            car.GetComponent<FpvCameraMjpegStreamer>() != null;
+            car.GetComponent<RCCarSimController>() != null;
         bool missingNative =
             car.GetComponent<RCCarPhysicsController>() == null ||
             car.GetComponent<RCCarNativeDriver>() == null ||
             car.GetComponent<RCCarNativeHud>() == null;
+        bool missingBridge =
+            car.GetComponent<FpvCameraMjpegStreamer>() == null ||
+            car.GetComponent<RCCarUdpReceiver>() == null ||
+            (!missingNative && (
+                car.GetComponent<RCCarNativeDriver>().mjpegStreamer == null ||
+                car.GetComponent<RCCarNativeDriver>().udpReceiver == null));
         bool needsPhysicsUpgrade = !missingNative && (
             car.GetComponent<RCCarNativeDriver>().speedPerTick <= 0.095f ||
             car.GetComponent<RCCarPhysicsController>().maxForwardSpeed <= 3.55f ||
             car.GetComponent<RCCarPhysicsController>().maxMotorTorque <= 28.5f);
 
-        if (!hasLegacy && !missingNative && !needsPhysicsUpgrade)
+        if (!hasLegacy && !missingNative && !missingBridge && !needsPhysicsUpgrade)
             return;
 
         SessionState.SetBool(AutoSetupSessionKey, true);
         SetupInActiveScene(saveScene: true);
     }
 
-    [MenuItem("Tools/RC Simulation/Setup Native C# RC Car Simulation")]
+    [MenuItem("Tools/RC Simulation/Setup Hybrid RC Car Simulation")]
     public static void SetupMenu()
     {
         if (SceneManager.GetActiveScene().path != ScenePath)
@@ -110,10 +115,8 @@ public static class SetupRCCarSimulation
         if (car == null)
             return;
 
-        // Remove legacy Python bridge components if still attached
+        // Remove only the legacy kinematic controller; keep/configure MJPEG streamer & UDP receiver
         RemoveIfPresent<RCCarSimController>(car);
-        RemoveIfPresent<FpvCameraMjpegStreamer>(car);
-        RemoveIfPresent<RCCarUdpReceiver>(car);
 
         // Scale car so road half-width (1.40m) and dash period (0.764m) match config.py in camera-heights
         car.transform.localScale = new Vector3(CarScale, CarScale, CarScale);
@@ -191,11 +194,36 @@ public static class SetupRCCarSimulation
         phys.downforceCoeff = 1.2f;
         phys.AutoFindAndConfigure();
 
-        // Ensure native C# vision/control driver
+        // Attach & configure FPVCamera HTTP MJPEG streamer (streams live FPV even in Sky camera view)
+        FpvCameraMjpegStreamer mjpeg = car.GetComponent<FpvCameraMjpegStreamer>();
+        if (mjpeg == null) mjpeg = car.AddComponent<FpvCameraMjpegStreamer>();
+        mjpeg.fpvCamera = fpvCam;
+        mjpeg.listenPort = 23459;
+        mjpeg.streamWidth = 960;
+        mjpeg.streamHeight = 540;
+        mjpeg.supersample = 1;
+        mjpeg.targetFps = 30f;
+        mjpeg.jpegQuality = 88;
+        mjpeg.useAsyncReadback = true;
+        mjpeg.flipVertical = false;
+        mjpeg.forceAnisotropicFiltering = true;
+        mjpeg.autoStart = true;
+
+        // Attach & configure 16-byte UDP receiver on loopback
+        RCCarUdpReceiver udp = car.GetComponent<RCCarUdpReceiver>();
+        if (udp == null) udp = car.AddComponent<RCCarUdpReceiver>();
+        udp.listenPort = 23458;
+        udp.commandTimeoutSeconds = 0.40f;
+        udp.loopbackOnly = true;
+
+        // Ensure hybrid driver (defaults to PythonVideoBridge; press 'M' to switch to NativeCSharp)
         RCCarNativeDriver nativeDriver = car.GetComponent<RCCarNativeDriver>();
         if (nativeDriver == null) nativeDriver = car.AddComponent<RCCarNativeDriver>();
         nativeDriver.fpvCamera = fpvCam;
         nativeDriver.physicsController = phys;
+        nativeDriver.mjpegStreamer = mjpeg;
+        nativeDriver.udpReceiver = udp;
+        nativeDriver.controlMode = DriverControlMode.PythonVideoBridge;
         nativeDriver.captureWidth = 640;
         nativeDriver.captureHeight = 360;
         nativeDriver.workWidth = NativeDriverConfig.WorkWidth;
@@ -224,6 +252,8 @@ public static class SetupRCCarSimulation
         EditorUtility.SetDirty(car);
         EditorUtility.SetDirty(rb);
         EditorUtility.SetDirty(phys);
+        EditorUtility.SetDirty(mjpeg);
+        EditorUtility.SetDirty(udp);
         EditorUtility.SetDirty(nativeDriver);
         EditorUtility.SetDirty(hud);
         Selection.activeGameObject = car;
@@ -234,7 +264,7 @@ public static class SetupRCCarSimulation
         if (saveScene)
             EditorSceneManager.SaveScene(scene);
 
-        Debug.Log($"[SetupRCCarSimulation] Configured NATIVE C# {CarObjectName} (scale {CarScale:0.00}, Rigidbody+4 WheelColliders, FPVCamera world Y={fpvCam.transform.position.y:0.00}m, FOV={FpvFieldOfView}, pitch={FpvLocalEuler.x:0.0} deg) and saved {scene.name}.");
+        Debug.Log($"[SetupRCCarSimulation] Configured HYBRID {CarObjectName} (mode=PythonVideoBridge, MJPEG 960x540@30fps on 127.0.0.1:23459, UDP 127.0.0.1:23458, Rigidbody+4 WheelColliders, FPVCamera world Y={fpvCam.transform.position.y:0.00}m, FOV={FpvFieldOfView}, pitch={FpvLocalEuler.x:0.0} deg) and saved {scene.name}.");
     }
 
     private static void RemoveIfPresent<T>(GameObject go) where T : Component

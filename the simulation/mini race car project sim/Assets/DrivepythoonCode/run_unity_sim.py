@@ -31,8 +31,27 @@ import time
 from urllib.parse import urlparse
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-if SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, SCRIPT_DIR)
+
+
+def _resolve_driver_root() -> str:
+    """Prefer the canonical my-car-control-master repo when present alongside Unity."""
+    cur = SCRIPT_DIR
+    for _ in range(6):
+        candidate = os.path.join(cur, "my-car-control-master")
+        if os.path.isdir(os.path.join(candidate, "modular_driver")):
+            return candidate
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return SCRIPT_DIR
+
+
+DRIVER_ROOT = _resolve_driver_root()
+if DRIVER_ROOT not in sys.path:
+    sys.path.insert(0, DRIVER_ROOT)
+if SCRIPT_DIR != DRIVER_ROOT and SCRIPT_DIR not in sys.path:
+    sys.path.append(SCRIPT_DIR)
 
 
 def wait_for_stream(url: str, timeout_s: float = 8.0) -> bool:
@@ -119,7 +138,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=("white", "auto", "auto_v2", "smart", "manual"),
+        choices=("white", "black", "auto", "auto_v2", "smart", "manual"),
         default="white",
         help="Which driver entry point to run (default: white).",
     )
@@ -141,11 +160,27 @@ def main() -> None:
         action="store_true",
         help="Show the detector's 424-px work band like the original physical car UI.",
     )
+    parser.add_argument(
+        "--record-dir",
+        default=None,
+        help="Forward --record-dir <dir> to save synchronized original.mp4, overlay.mp4, commands.csv.",
+    )
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=None,
+        help="Forward --max-frames <N> to stop automatically after N frames.",
+    )
     args, forwarded = parser.parse_known_args()
 
+    if args.record_dir is not None:
+        forwarded = [*forwarded, "--record-dir", args.record_dir]
+    if args.max_frames is not None:
+        forwarded = [*forwarded, "--max-frames", str(args.max_frames)]
+
     print(
-        f"[UNITY-SIM] Mode={args.mode} | UDP -> {args.host}:{args.udp_port} | "
-        f"Eyes <- {args.stream_url}"
+        f"[UNITY-SIM] DriverRoot={DRIVER_ROOT} | Mode={args.mode} | "
+        f"UDP -> {args.host}:{args.udp_port} | Eyes <- {args.stream_url}"
     )
 
     offline_video = "--video" in forwarded
@@ -156,7 +191,7 @@ def main() -> None:
         )
 
     apply_unity_patches(args.host, args.udp_port, args.stream_url)
-    if args.mode in ("white", "auto", "auto_v2"):
+    if args.mode in ("white", "black", "auto", "auto_v2"):
         install_hires_view(not args.lowres_view)
 
     # Forward any remaining CLI arguments cleanly to the target driver
@@ -166,6 +201,10 @@ def main() -> None:
         from modular_driver import drive_white
         print("[UNITY-SIM] Press 'A' in the OpenCV window to arm and drive! ('X' stop, 'Q' quit)")
         drive_white.main(drive_white.WHITE_VARIANT)
+    elif args.mode == "black":
+        from modular_driver import drive_black
+        print("[UNITY-SIM] Press 'A' in the OpenCV window to arm and drive! ('X' stop, 'Q' quit)")
+        drive_black.main(drive_black.BLACK_VARIANT)
     elif args.mode == "auto":
         from modular_driver import drive_auto
         print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
@@ -175,7 +214,10 @@ def main() -> None:
         print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
         drive_auto_v2.main()
     elif args.mode == "smart":
-        from modular_driver import drive_smart
+        try:
+            from smart_driver import drive_smart
+        except ImportError:
+            from modular_driver import drive_smart
         drive_smart.RTSP_URL = args.stream_url
         print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
         drive_smart.run(drive_smart.parse_args())

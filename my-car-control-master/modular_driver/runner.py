@@ -153,18 +153,25 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     if not offline:
         instance_lock = SingleInstanceLock(label=variant.window_name).acquire()
     source = args.video if offline else RTSP_URL
+    record_dir = getattr(args, "record_dir", None)
+    max_frames = int(getattr(args, "max_frames", 0) or 0)
     extra_top_ref = [float(variant.extra_top_view)]
 
     def prep_frame(raw_frame):
-        return prepare_frame(raw_frame, extra_top_fraction=extra_top_ref[0])
+        pf = prepare_frame(raw_frame, extra_top_fraction=extra_top_ref[0])
+        if record_dir:
+            pf._raw_frame = raw_frame
+        return pf
 
     camera = LatestFrame(source, prepare=prep_frame) if not offline else None
     cap = None
+    fps_src = 25.0
     if offline:
         cap = cv2.VideoCapture(args.video)
         if not cap.isOpened():
             raise RuntimeError(f"Could not open video: {args.video}")
-        fps_src = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        fps_raw = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        fps_src = fps_raw if (math.isfinite(fps_raw) and fps_raw > 0.0) else 25.0
     elif not camera.start():
         camera.release()
         if instance_lock is not None:
@@ -274,6 +281,31 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         ])
     out_path = args.out
 
+    rec_fps = fps_src if offline else 25.0
+    rec_orig_writer = None
+    rec_orig_size: tuple[int, int] | None = None
+    rec_overlay_writer = None
+    rec_overlay_size: tuple[int, int] | None = None
+    rec_csv_file = None
+    rec_csv_writer = None
+    rec_frame_idx = 0
+    rec_t0: float | None = None
+    if record_dir:
+        os.makedirs(record_dir, exist_ok=True)
+        rec_csv_file = open(
+            os.path.join(record_dir, "commands.csv"),
+            "w",
+            newline="",
+            encoding="utf-8",
+        )
+        rec_csv_writer = csv.writer(rec_csv_file)
+        rec_csv_writer.writerow([
+            "time", "frame", "wheel", "speed",
+            "state", "n_dashes", "n_candidates",
+            "target_x", "target_z", "curvature", "turn_ahead_deg",
+            "contrast", "road_v", "proc_ms", "hug_offset",
+        ])
+
     if variant.auto_color:
         print(
             "Mat lap drive (auto-color) — scanning path in front of car."
@@ -291,6 +323,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     last_seq = -1
     last_frame_time = time.monotonic()
     frames = 0
+    total_frames = 0
     fps_t0 = time.monotonic()
     fps = 0.0
     sim_t = 0.0
@@ -301,11 +334,14 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     view = None
     try:
         while True:
+            if max_frames > 0 and total_frames >= max_frames:
+                break
+            raw_frame = None
             if offline:
-                ok, frame = cap.read()
+                ok, raw_frame = cap.read()
                 if not ok:
                     break
-                frame = prep_frame(frame)
+                frame = prep_frame(raw_frame)
                 sim_t += 1.0 / fps_src
                 now = sim_t
                 age_ms = 0.0
@@ -339,6 +375,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                         pending_keys.append(key)
                     continue
                 frame, stamp, last_seq = got
+                raw_frame = getattr(frame, "_raw_frame", None)
                 last_frame_time = now
                 age_ms = (now - stamp) * 1000.0
 
@@ -634,6 +671,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 sender.set(cmd.steering, cmd.throttle)
 
             frames += 1
+            total_frames += 1
             if now - fps_t0 >= 1.0 and not offline:
                 fps = frames / (now - fps_t0)
                 frames, fps_t0 = 0, now
@@ -688,6 +726,7 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 and not args.no_window
                 and ui_min_dt > 0.0
                 and writer is None
+                and not record_dir
                 and view is not None
                 and (now - last_ui_time) < ui_min_dt
             )
@@ -714,6 +753,48 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 tuning_panel=tuning_panel,
             )
             last_ui_time = now
+            if record_dir and rec_csv_writer is not None:
+                orig_src = raw_frame if raw_frame is not None else perc.work
+                if rec_orig_writer is None:
+                    rec_orig_size = (orig_src.shape[1], orig_src.shape[0])
+                    rec_orig_writer = cv2.VideoWriter(
+                        os.path.join(record_dir, "original.mp4"),
+                        cv2.VideoWriter_fourcc(*"mp4v"),
+                        rec_fps,
+                        rec_orig_size,
+                    )
+                if rec_overlay_writer is None:
+                    rec_overlay_size = (view.shape[1], view.shape[0])
+                    rec_overlay_writer = cv2.VideoWriter(
+                        os.path.join(record_dir, "overlay.mp4"),
+                        cv2.VideoWriter_fourcc(*"mp4v"),
+                        rec_fps,
+                        rec_overlay_size,
+                    )
+                orig_out = (
+                    cv2.resize(orig_src, rec_orig_size, interpolation=cv2.INTER_AREA)
+                    if rec_orig_size is not None and (orig_src.shape[1], orig_src.shape[0]) != rec_orig_size
+                    else orig_src
+                )
+                ovl_out = (
+                    cv2.resize(view, rec_overlay_size, interpolation=cv2.INTER_AREA)
+                    if rec_overlay_size is not None and (view.shape[1], view.shape[0]) != rec_overlay_size
+                    else view
+                )
+                rec_orig_writer.write(orig_out)
+                rec_overlay_writer.write(ovl_out)
+                if rec_t0 is None:
+                    rec_t0 = now
+                rec_time = (rec_frame_idx / rec_fps) if offline else max(0.0, now - rec_t0)
+                tgt = perc.target or (float("nan"), float("nan"))
+                rec_csv_writer.writerow([
+                    f"{rec_time:.6f}", rec_frame_idx, int(cmd.steering), int(cmd.throttle),
+                    cmd.state, perc.n_chain, len(perc.dashes),
+                    f"{tgt[0]:.3f}", f"{tgt[1]:.3f}", f"{perc.curvature:.4f}",
+                    f"{math.degrees(perc.turn_ahead):.1f}", f"{perc.contrast:.2f}",
+                    f"{perc.road_v:.1f}", f"{perc.proc_ms:.1f}", f"{perc.hug_offset:.3f}",
+                ])
+                rec_frame_idx += 1
             if out_path and writer is None:
                 writer_size = (view.shape[1], view.shape[0])
                 writer = cv2.VideoWriter(
@@ -742,6 +823,12 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 cap.release()
             if writer is not None:
                 writer.release()
+            if rec_orig_writer is not None:
+                rec_orig_writer.release()
+            if rec_overlay_writer is not None:
+                rec_overlay_writer.release()
+            if rec_csv_file is not None:
+                rec_csv_file.close()
             if log_file is not None:
                 log_file.close()
             minimap.finish(
@@ -803,6 +890,10 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
     p.add_argument("--video", help="run on a recorded video instead of the car (never sends commands)")
     p.add_argument("--out", help="write the annotated view to this mp4")
     p.add_argument("--log", help="write a per-frame CSV log here (live runs log to ./logs by default)")
+    p.add_argument("--record-dir", default=None, metavar="DIR",
+                   help="record synchronized race triplet (original.mp4, overlay.mp4, commands.csv) into DIR")
+    p.add_argument("--max-frames", type=int, default=0, metavar="N",
+                   help="optional maximum number of frames to process (0 = unlimited)")
     p.add_argument("--no-window", action="store_true", help="do not open a window (offline testing)")
     p.add_argument("--ui-fps", type=float, default=0.0, metavar="HZ",
                    help="cap UI redraw rate in Hz while perception/control run at full camera FPS (0 = every frame)")
