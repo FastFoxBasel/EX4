@@ -159,7 +159,7 @@ The project supports three complementary simulation and verification modes so al
 | Mode | Location | Physics & Rendering | Vision & Control Path | Best Used For |
 | --- | --- | --- | --- | --- |
 | **1a. Unity 6 Native C# Sim** | `the simulation/mini race car project sim/` (`Assets/Scenes/simScene.unity`) | Unity `6000.7.1f1`, `Rigidbody` + 4 `WheelCollider` AWD Ackermann physics (`RCCarPhysicsController`), anti-roll bars & speed-squared downforce | Zero-Python, zero-network `AsyncGPUReadback` -> `RCCarNativeDriver` (`MatColorScanner`, `AdaptiveDashFinder`, `NativeLapController`) + `RCCarNativeHud` (**`Tab`** toggles FPV / Sky Overview camera with Vision PIP) | Smooth 3D visual demos, suspension/grip testing, standalone builds |
-| **1b. Unity 6 Python Video Bridge** | `Assets/RCCar/Scripts/` + `Assets/DrivepythoonCode/run_unity_sim.py` | Unity 3D scene (`RCCarSimController`) with **`Tab`** FPV/Overview camera toggle | `FpvCameraMjpegStreamer` (`http://127.0.0.1:23459/stream.mjpg`) -> unmodified Python `modular_driver` / `smart_driver` -> 16-byte UDP (`127.0.0.1:23458`, `RCCarUdpReceiver`) | Hardware-in-the-loop style validation of exact Python & YOLO code in 3D |
+| **1b. Unity 6 Python Video Bridge** | `Assets/RCCar/Scripts/` + `my-car-control-master/tools/run_unity_sim.py` | Unity 3D scene (`RCCarSimController`) with **`Tab`** FPV/Overview camera toggle | `FpvCameraMjpegStreamer` (`http://127.0.0.1:23459/stream.mjpg`) -> unmodified Python `modular_driver` / `smart_driver` -> 16-byte UDP (`127.0.0.1:23458`, `RCCarUdpReceiver`) | Hardware-in-the-loop style validation of exact Python & YOLO code in 3D |
 | **2. Headless Python Play-Mat FPV Sim** | `my-car-control-master/tools/sim_mat_env.py` | Fast kinematic bicycle model + synthetic projected play-mat FPV frames | Direct in-process `modular_driver` perception (`WhiteDashFinder` / `BlackDashFinder` / `AdaptiveDashFinder`) & `LapController` | Deterministic CI tests, parameter sweeps, fast lap benchmarking |
 | **3. Open-Loop Video Replay & Race Recorder** | `my-car-control-master/tools/race_recorder.py` & `--video` CLI flag | Recorded real-car MP4 (`video/20260629103348.mp4`) or sim frames | Runs live perception, steering/throttle telemetry, and HUD overlays; exports MP4/CSV race artifacts to `races/` | Perception regression checks, Task 8 race catalog generation |
 
@@ -260,7 +260,7 @@ Connect your PC to the RC car's WiFi network (`172.16.11.1`), then run:
 - **Native C# Mode:** Open `the simulation/mini race car project sim/` in Unity `6000.7.1f1`, load `Assets/Scenes/simScene.unity`, and press **Play**. Press **`Tab`** to switch between FPV and Sky Overview cameras, **`H`** to toggle the control panel, and **`R`** to reset.
 - **Python Video Bridge Mode:** With Unity running `FpvCameraMjpegStreamer` + `RCCarUdpReceiver`, connect the Python driver:
 ```powershell
-.\my-car-control-master\.venv\Scripts\python.exe ".\the simulation\mini race car project sim\Assets\DrivepythoonCode\run_unity_sim.py" --mode auto
+.\my-car-control-master\.venv\Scripts\python.exe ".\my-car-control-master\tools\run_unity_sim.py" --mode auto
 ```
 
 #### 6. Headless Python Play-Mat FPV Simulator & Race Recorder

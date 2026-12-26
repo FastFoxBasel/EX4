@@ -34,9 +34,11 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def _resolve_driver_root() -> str:
-    """Prefer the canonical my-car-control-master repo when present alongside Unity."""
+    """Locate the canonical my-car-control-master root containing modular_driver/."""
     cur = SCRIPT_DIR
     for _ in range(6):
+        if os.path.isdir(os.path.join(cur, "modular_driver")):
+            return cur
         candidate = os.path.join(cur, "my-car-control-master")
         if os.path.isdir(os.path.join(candidate, "modular_driver")):
             return candidate

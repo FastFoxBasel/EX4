@@ -94,12 +94,12 @@ flowchart LR
 - Interactive **`Mode (M)`**, **`Reset (R)`**, and **`Cam (Tab)`** buttons alongside the 4-wheel PhysX telemetry cards and lap timer.
 
 ### 2.4 Unity Python Bridge Launcher (`run_unity_sim.py`)
-[run_unity_sim.py](../the%20simulation/mini%20race%20car%20project%20sim/Assets/DrivepythoonCode/run_unity_sim.py) resolves the canonical `my-car-control-master` package automatically when present alongside the Unity project (falling back to the local `Assets/DrivepythoonCode/modular_driver`), patches `CAR_IP`, `CONTROL_PORT`, and `RTSP_URL` to loopback without modifying any driver files, supports `--mode white|black|auto|auto_v2|smart|manual`, and forwards `--record-dir` and `--max-frames` cleanly.
+[run_unity_sim.py](../my-car-control-master/tools/run_unity_sim.py) resolves the canonical `my-car-control-master` package automatically when present alongside the Unity project (falling back to the local `Assets/DrivepythoonCode/modular_driver`), patches `CAR_IP`, `CONTROL_PORT`, and `RTSP_URL` to loopback without modifying any driver files, supports `--mode white|black|auto|auto_v2|smart|manual`, and forwards `--record-dir` and `--max-frames` cleanly.
 
 ```powershell
 # Launch Python control loop against Unity Play Mode (PythonVideoBridge)
 & "my-car-control-master\.venv\Scripts\python.exe" `
-  "the simulation\mini race car project sim\Assets\DrivepythoonCode\run_unity_sim.py" `
+  "my-car-control-master\tools\run_unity_sim.py" `
   --mode auto --record-dir races\unity_live_run --max-frames 500
 ```
 
