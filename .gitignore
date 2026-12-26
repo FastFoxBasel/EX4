@@ -70,3 +70,7 @@ crashlytics-build.properties
 
 # Graphify internal AST cache (keep GRAPH_REPORT.md and graph.html)
 graphify-out/cache/
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
