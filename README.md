@@ -2,6 +2,11 @@
 
 An end-to-end autonomous driving, computer-vision perception, and multi-mode simulation platform for a low-cost WiFi FPV RC mini car. The system combines real-time centre-dash lane following on printed play-mats, a Hybrid Unity 6 3D simulator (Python Video Bridge and Native C#), a deterministic Headless Python FPV play-mat simulator, and automated race recording, testing, and benchmarking.
 
+> **Quick Start — Main Entry Point:** Run [`main.py`](main.py) from the repository root (`EX4/`), which launches the recommended auto-color driver (`modular_driver/drive_auto.py`):
+> ```powershell
+> .\my-car-control-master\.venv\Scripts\python.exe .\main.py
+> ```
+
 ---
 
 ## 1. Problem Statement & Motivation
@@ -25,7 +30,7 @@ Low-cost consumer WiFi FPV RC cars (~7 cm × 3 cm) ship with **no onboard autono
 
 ### In-Scope
 - **Real RC Car Autonomous Driving (`my-car-control-master/modular_driver/`):**
-  - White-dash ([`drive_white.py`](my-car-control-master/modular_driver/drive_white.py)), black-dash ([`drive_black.py`](my-car-control-master/modular_driver/drive_black.py)), and CIE Lab auto-color ([`drive_auto.py`](my-car-control-master/modular_driver/drive_auto.py)) drivers, plus manual keyboard teleoperation ([`beginner_car_control.py`](my-car-control-master/modular_driver/beginner_car_control.py)).
+  - Root entry point ([`main.py`](main.py)) launching the CIE Lab auto-color driver ([`drive_auto.py`](my-car-control-master/modular_driver/drive_auto.py)), plus explicit white-dash ([`drive_white.py`](my-car-control-master/modular_driver/drive_white.py)), black-dash ([`drive_black.py`](my-car-control-master/modular_driver/drive_black.py)), and manual keyboard teleoperation ([`beginner_car_control.py`](my-car-control-master/modular_driver/beginner_car_control.py)).
   - Shared `LapController` state machine (`TRACK`, `RECOVER`, `MEMORY`, `SEEK`, `COAST`, `SEARCH`, `BACKUP`, `LOST`), vision-driven `AUTO_SPEED`, rolling `LocalDashMemory`, and `SafeSender` 20 Hz heartbeat with stall failsafe and `SingleInstanceLock`.
 - **Hybrid Unity 6 3D Simulation (`the simulation/mini race car project sim/`):**
   - **Python Video Bridge Mode (Default):** Streams Unity's `FPVCamera` as HTTP MJPEG (`http://127.0.0.1:23459/stream.mjpg`) and consumes unmodified 16-byte UDP packets on `127.0.0.1:23458` via [`run_unity_sim.py`](my-car-control-master/tools/run_unity_sim.py), while allowing `Tab` switching between FPV and overhead Sky views.
@@ -165,6 +170,7 @@ The project supports three complementary simulation and verification modes so al
 ```text
 EX4/
 ├── README.md                                  # Project overview, scope, protocol & quickstart (Task 1)
+├── main.py                                    # Main entry point (launches modular_driver/drive_auto.py)
 ├── docs/                                      # EX4 engineering documentation (Tasks 2–9)
 │   ├── SRS.md
 │   ├── SIMULATION_REVIEW.md
@@ -225,17 +231,18 @@ All Python commands below use the workspace virtual environment `my-car-control-
 #### 1. Autonomous Dash-Following (Real Car over WiFi)
 Connect your PC to the RC car's WiFi network (`172.16.11.1`), then run:
 ```powershell
-# Auto-color polarity scan (recommended default)
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_auto.py
+# Recommended default: root entry point (forwards all flags to modular_driver/drive_auto.py)
+.\my-car-control-master\.venv\Scripts\python.exe .\main.py
 
-# Explicit white-dash (colored mat) or black-dash (white mat) drivers
+# Or invoke individual driver modules directly
+.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_auto.py
 .\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_white.py
 .\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_black.py
 ```
 
 #### 2. Offline Video Replay (No Car Required)
 ```powershell
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_auto.py --video .\videos\raw\20260629103348.mp4
+.\my-car-control-master\.venv\Scripts\python.exe .\main.py --video .\videos\raw\20260629103348.mp4
 ```
 
 #### 3. Manual RC Car Control (Baseline Protocol Check)
