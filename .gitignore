@@ -29,6 +29,7 @@ ExportedObj/
 *.csproj
 *.unityproj
 *.sln
+*.slnx
 *.suo
 *.tmp
 *.user
@@ -67,10 +68,27 @@ crashlytics-build.properties
 
 # Unity build backup folder (keep .exe build, do not track Unity backup symbols)
 *_BackUpThisFolder_ButDontShipItWithYourGame/
+*_BurstDebugInformation_DoNotShip/
 
-# Graphify internal AST cache (keep GRAPH_REPORT.md and graph.html)
+# Graphify internal AST cache and machine-specific files (keep GRAPH_REPORT.md and graph.html)
 graphify-out/cache/
+graphify-out/.graphify_python
+graphify-out/.graphify_root
 
-# Python bytecode cache
+# Python bytecode, virtualenvs, and tool caches
 __pycache__/
 *.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# OS, editor swap files, and local secrets
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.env
+.env.local
