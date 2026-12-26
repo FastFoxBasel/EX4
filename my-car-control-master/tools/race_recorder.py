@@ -36,8 +36,6 @@ VALID_MODES: dict[str, str] = {
     "white": "modular_driver.drive_white",
     "black": "modular_driver.drive_black",
     "auto": "modular_driver.drive_auto",
-    "auto_v2": "modular_driver.drive_auto_v2",
-    "smart": "smart_driver.drive_smart",
 }
 
 REQUIRED_CSV_PREFIX = ["time", "frame", "wheel", "speed"]

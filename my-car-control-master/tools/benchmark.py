@@ -48,11 +48,10 @@ from modular_driver.config import (
 )
 from modular_driver.controller import LapController
 from modular_driver.perception_auto import AdaptiveDashFinder, MatColorScanner
-from modular_driver.perception_auto_far import FarAdaptiveDashFinder
 from modular_driver.perception_black import BlackDashFinder
 from modular_driver.perception_white import WhiteDashFinder
 
-DEFAULT_OUTPUT_JSON = os.path.join(TOOLS_DIR, "benchmark_results.json")
+DEFAULT_OUTPUT_JSON = os.path.join(REPO_ROOT, "races", "benchmark_results.json")
 DEFAULT_ONNX_MODEL = os.path.join(PROJECT_ROOT, "smart_driver", "models", "best.onnx")
 
 
@@ -65,7 +64,7 @@ def default_real_scenarios() -> list[dict[str, Any]]:
         {
             "name": "real_mat_short",
             "category": "real_video",
-            "path": os.path.join(REPO_ROOT, "logs", "mat_drive_20261225_195054.mp4"),
+            "path": os.path.join(REPO_ROOT, "videos", "raw", "mat_drive_20261225_195054.mp4"),
             "mode": "auto",
             "max_frames": 0,  # full clip (116 frames)
             "description": "Real RC car mat drive clip (1920x1056 @ 25fps, full 116 frames, auto-color)",
@@ -73,24 +72,10 @@ def default_real_scenarios() -> list[dict[str, Any]]:
         {
             "name": "real_mat_track_300",
             "category": "real_video",
-            "path": os.path.join(PROJECT_ROOT, "video", "20260629103348.mp4"),
+            "path": os.path.join(REPO_ROOT, "videos", "raw", "20260629103348.mp4"),
             "mode": "white",
             "max_frames": 300,
             "description": "Real RC car coloured play-mat track (1920x1080 @ 25.02fps, first 300 frames, white mode)",
-        },
-        {
-            "name": "real_smart_car_300",
-            "category": "real_video",
-            "path": os.path.join(
-                PROJECT_ROOT,
-                "smart_driver",
-                "training",
-                "raw_videos",
-                "raw_car_20261221_153657.mp4",
-            ),
-            "mode": "auto",
-            "max_frames": 300,
-            "description": "Real smart-road raw video (1280x720 @ 25fps, first 300 frames, auto-color)",
         },
     ]
 
@@ -266,7 +251,7 @@ def _build_finder_and_profile(
         finder = BlackDashFinder()
         finder.line_mode = line_mode
         return finder, meta
-    if mode in ("auto", "auto_far"):
+    if mode == "auto":
         scanner = MatColorScanner()
         locked_profile = None
         scan_frames = 0
@@ -283,7 +268,7 @@ def _build_finder_and_profile(
         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
         if locked_profile is not None:
-            finder = FarAdaptiveDashFinder() if mode == "auto_far" else AdaptiveDashFinder()
+            finder = AdaptiveDashFinder()
             finder.set_profile(locked_profile, allow_drift=True)
             finder.horizon = scanner.best_horizon
             finder.line_mode = line_mode

@@ -1,9 +1,0 @@
-timestamp,model,frame_sequence,manual_label,advisory_warning,path_score,near_pixel_threshold,frame_age_ms,inference_ms
-2026-11-03T22:25:21.892+02:00,depth-anything/Depth-Anything-V2-Small-hf,1509,obstacle_in_marked_path,True,0.1654,0.15,567.9,362.9
-2026-11-03T22:25:24.148+02:00,depth-anything/Depth-Anything-V2-Small-hf,1566,obstacle_in_marked_path,True,0.1928,0.15,566.6,380.4
-2026-11-03T22:25:28.106+02:00,depth-anything/Depth-Anything-V2-Small-hf,1662,obstacle_in_marked_path,True,0.1685,0.15,683.8,379.5
-2026-11-03T22:25:36.915+02:00,depth-anything/Depth-Anything-V2-Small-hf,1883,obstacle_in_marked_path,False,0.1332,0.15,661.2,388.4
-2026-11-03T22:25:48.351+02:00,depth-anything/Depth-Anything-V2-Small-hf,2171,obstacle_in_marked_path,False,0.0899,0.15,566.0,365.2
-2026-11-03T22:25:53.824+02:00,depth-anything/Depth-Anything-V2-Small-hf,2310,clear_path,False,0.0598,0.15,470.8,371.2
-2026-11-03T22:26:02.751+02:00,depth-anything/Depth-Anything-V2-Small-hf,2533,clear_path,False,0.1315,0.15,497.6,365.1
-2026-11-03T22:26:18.855+02:00,depth-anything/Depth-Anything-V2-Small-hf,2933,clear_path,False,0.1164,0.15,605.0,357.9

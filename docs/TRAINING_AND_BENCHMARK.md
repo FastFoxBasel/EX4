@@ -1,6 +1,6 @@
 # Training, Calibration & Automated Benchmark
 
-This document defines the end-to-end **calibration, offline tuning, deep-learning training, and automated benchmarking** mechanisms for the autonomous RC car framework across both **closed-loop simulation** and **real recorded RC car videos**. All parameters, workflows, and numbers below are grounded in the repository code and measured directly by [`benchmark.py`](../my-car-control-master/tools/benchmark.py) into [`benchmark_results.json`](../my-car-control-master/tools/benchmark_results.json).
+This document defines the end-to-end **calibration, offline tuning, deep-learning training, and automated benchmarking** mechanisms for the autonomous RC car framework across both **closed-loop simulation** and **real recorded RC car videos**. All parameters, workflows, and numbers below are grounded in the repository code and measured directly by [`benchmark.py`](../my-car-control-master/tools/benchmark.py) into [`benchmark_results.json`](../races/benchmark_results.json).
 
 ---
 
@@ -25,7 +25,7 @@ Implemented in [`perception_auto.py`](../my-car-control-master/modular_driver/pe
   - `FOCAL_FRACTION = 0.36` (`f = 0.36 * width`)
   - `HORIZON_FRACTION = 0.57` (adaptively tracked via `HORIZON_TRACKING = True` within `[0.48, 0.68]` in steps of `0.025`)
   - Nominal center-dash period `P = NOMINAL_PERIOD = 1.8` camera heights (`MAX_RANGE = 5.2 * P`, `LOOKAHEAD = 2.0 * P`).
-- **Physical Vehicle & Track Calibration** ([`measure_car.py`](../my-car-control-master/smart_driver/training/measure_car.py) -> [`calibration.json`](../my-car-control-master/smart_driver/calibration.json)):
+- **Physical Vehicle & Track Calibration** (`measure_car.py` *(EX5)* -> `calibration.json` *(EX5)*):
   - Interactive measurement tool records real-world dimensions in cm and verifies side-by-side overtaking clearance (`road_width_cm - 2 * car_width_cm`):
 
 | Parameter (`calibration.json`) | Measured Value | Role in Pipeline |
@@ -57,7 +57,7 @@ CompositeScore = 100 * (
 
 ## 2. Deep-Learning Smart-Road Training Pipeline (YOLO11n -> ONNX)
 
-To detect dynamic road hazards (`car`, `pedestrian`, `red traffic light`, `green traffic light`) above and on the road plane, [`smart_driver/training/`](../my-car-control-master/smart_driver/training/) implements a 6-stage training and deployment pipeline:
+To detect dynamic road hazards (`car`, `pedestrian`, `red traffic light`, `green traffic light`) above and on the road plane, `smart_driver/training/` *(EX5)* implements a 6-stage training and deployment pipeline:
 
 ```mermaid
 flowchart LR
@@ -69,25 +69,25 @@ flowchart LR
 ```
 
 ### 2.1 Stage-by-Stage Pipeline Details
-1. **Uncropped Raw Recording** ([`record_raw.py`](../my-car-control-master/smart_driver/training/record_raw.py)): Captures full-resolution, overlay-free RTSP/MP4 video via `LatestFrame(source, prepare=None)` with class-tagged snapshots (`1=general`, `2=red_light`, `3=green_light`, `4=pedestrian`, `5=car`) and optional manual WASD driving via `SafeSender`. Full uncropped frames are mandatory so overhead traffic lights above `HORIZON_FRACTION = 0.57` remain visible.
-2. **Sharpness & Deduplication Extraction** ([`extract_frames.py`](../my-car-control-master/smart_driver/training/extract_frames.py)): Samples every `N`th frame (`--every 5`), rejects near-duplicates via 160x90 grayscale mean absolute difference (`--min-diff 3.0`), and rejects motion-blurred frames via 640px Laplacian variance (`--min-sharpness 25.0`).
-3. **Training Configuration** ([`train_yolo_colab.ipynb`](../my-car-control-master/smart_driver/training/train_yolo_colab.ipynb)):
+1. **Uncropped Raw Recording** (`record_raw.py` *(EX5)*): Captures full-resolution, overlay-free RTSP/MP4 video via `LatestFrame(source, prepare=None)` with class-tagged snapshots (`1=general`, `2=red_light`, `3=green_light`, `4=pedestrian`, `5=car`) and optional manual WASD driving via `SafeSender`. Full uncropped frames are mandatory so overhead traffic lights above `HORIZON_FRACTION = 0.57` remain visible.
+2. **Sharpness & Deduplication Extraction** (`extract_frames.py` *(EX5)*): Samples every `N`th frame (`--every 5`), rejects near-duplicates via 160x90 grayscale mean absolute difference (`--min-diff 3.0`), and rejects motion-blurred frames via 640px Laplacian variance (`--min-sharpness 25.0`).
+3. **Training Configuration** (`train_yolo_colab.ipynb` *(EX5)*):
    - Base architecture: **YOLO11n** (`yolo11n.pt`), `imgsz=416`, `epochs=100`, `patience=25`, `batch=32`, `mosaic=1.0`, `close_mosaic=15`, `fliplr=0.5`.
    - **Critical Color-Safety Hyperparameter**: `hsv_h=0.01` is intentionally constrained so red and green traffic lights never hue-shift into each other during augmentation.
-4. **ONNX Export & Local CPU Verification** ([`test_onnx_backend.py`](../my-car-control-master/smart_driver/training/test_onnx_backend.py)):
-   - Exported with `format='onnx', imgsz=416, opset=12, simplify=True, dynamic=False` to [`smart_driver/models/best.onnx`](../my-car-control-master/smart_driver/models/best.onnx) (`10.57 MB`, output tensor `(1, 8, 3549)`).
+4. **ONNX Export & Local CPU Verification** (`test_onnx_backend.py` *(EX5)*):
+   - Exported with `format='onnx', imgsz=416, opset=12, simplify=True, dynamic=False` to `smart_driver/models/best.onnx` *(EX5)* (`10.57 MB`, output tensor `(1, 8, 3549)`).
    - Runs natively on CPU via OpenCV DNN (`cv2.dnn.readNetFromONNX`) without requiring PyTorch or `onnxruntime` on the Python 3.15 laptop runtime.
-   - **Measured CPU Inference Latency** (Windows 11, OpenCV 5.0.0, 15 timed runs after 3 warmups): **25.42 ms mean**, **33.28 ms p95**, **34.53 ms max** (**39.3 Hz** achievable rate), running asynchronously in a background thread inside [`perception_objects.py`](../my-car-control-master/smart_driver/perception_objects.py).
-5. **Pinhole Distance Estimation & Plausibility Filtering** ([`perception_objects.py`](../my-car-control-master/smart_driver/perception_objects.py)):
+   - **Measured CPU Inference Latency** (Windows 11, OpenCV 5.0.0, 15 timed runs after 3 warmups): **25.42 ms mean**, **33.28 ms p95**, **34.53 ms max** (**39.3 Hz** achievable rate), running asynchronously in a background thread inside `perception_objects.py` *(EX5)*.
+5. **Pinhole Distance Estimation & Plausibility Filtering** (`perception_objects.py` *(EX5)*):
    - Ground-plane distance from box bottom `y2`: `z_ground = (f_px / (y2_px - y_h)) * camera_height_cm`.
    - Apparent-height fallback for tall traffic lights extending above the horizon (`NOMINAL_HEIGHT_CM`: traffic lights `15.0 cm`, car `3.2 cm`, pedestrian `5.0 cm`): `z_height = (f_px * nominal_h) / box_h_px` (blended 50/50 when `dy >= 25 px`).
    - Car false-positive rejection filters narrow road-dash strips using `CAR_MIN_CONF = 0.58`, `CAR_MIN_ASPECT = 0.70`, and `CAR_CLOSE_MIN_WIDTH_NORM = 0.045`.
-6. **Physical Braking-Distance Calibration** ([`measure_car.py`](../my-car-control-master/smart_driver/training/measure_car.py) `--brake-test`):
-   - **8 real hardware trials** logged in [`calibration.json`](../my-car-control-master/smart_driver/calibration.json) (`fwd_throttle = 146` [`speed_shift=+2`], `run_sec = 0.8 s`, reverse brake pulse `rev_throttle = 104` [`level=2`] for `120 ms`):
+6. **Physical Braking-Distance Calibration** (`measure_car.py` *(EX5)* `--brake-test`):
+   - **8 real hardware trials** logged in `calibration.json` *(EX5)* (`fwd_throttle = 146` [`speed_shift=+2`], `run_sec = 0.8 s`, reverse brake pulse `rev_throttle = 104` [`level=2`] for `120 ms`):
    - Measured stopping distances: `7.0, 8.5, 8.0, 7.5, 7.5, 6.5, 7.0, 7.0 cm` -> **mean `7.38 cm`**, **min `6.5 cm`**, **max `8.5 cm`** (`std = 0.60 cm`).
 
 ### 2.2 Held-Out Test Split Evaluation (`metrics_summary.json`)
-Measured on the held-out `test` split at `imgsz = 416` ([`metrics_summary.json`](../my-car-control-master/smart_driver/models/metrics_summary.json)):
+Measured on the held-out `test` split at `imgsz = 416` (`metrics_summary.json` *(EX5)*):
 
 | Class | Precision | Recall | mAP50 | mAP50-95 |
 | :--- | :---: | :---: | :---: | :---: |
@@ -98,7 +98,7 @@ Measured on the held-out `test` split at `imgsz = 416` ([`metrics_summary.json`]
 | **Overall (`test`)** | — | — | **0.9022** | **0.7896** |
 
 > [!NOTE]
-> `car`, `red traffic light`, and `green traffic light` all exceed **0.95 mAP50** (and `>= 0.85 mAP50-95`). `pedestrian` (`0.6606 mAP50`) is the primary candidate for additional dataset diversity in future iterations, which is why the framework also provides [`virtual_pedestrian.py`](../my-car-control-master/smart_driver/virtual_pedestrian.py) for deterministic crosswalk testing.
+> `car`, `red traffic light`, and `green traffic light` all exceed **0.95 mAP50** (and `>= 0.85 mAP50-95`). `pedestrian` (`0.6606 mAP50`) is the primary candidate for additional dataset diversity in future iterations, which is why the framework also provides `virtual_pedestrian.py` *(EX5)* for deterministic crosswalk testing.
 
 ---
 
@@ -109,7 +109,7 @@ Measured on the held-out `test` split at `imgsz = 416` ([`metrics_summary.json`]
 ### 3.1 Test Environment
 - **OS / CPU**: Windows 11 (`Windows-11-10.0.26300-SP0`), 16 logical CPU cores
 - **Runtime**: Python `3.15.2`, OpenCV `5.0.0`, NumPy `2.5.4` (CPU-only execution)
-- **Full JSON Output**: [`my-car-control-master/tools/benchmark_results.json`](../my-car-control-master/tools/benchmark_results.json)
+- **Full JSON Output**: [`races/benchmark_results.json`](../races/benchmark_results.json)
 
 ### 3.2 Simulation vs. Real Videos: Full Measured Results Table
 
@@ -127,7 +127,7 @@ Measured on the held-out `test` split at `imgsz = 416` ([`metrics_summary.json`]
 2. **Closed-Loop Simulation Stability**: All three simulation modes (`sim_white_lap`, `sim_auto_lap`, `sim_black_mat`) sustain **100.0% armed TRACK**, **0 losses**, **0 off-track frames**, and strong multi-dash chains (**5.18 – 5.38 dashes/frame**) covering **47.6 – 73.2 m** of track at `2.97 – 3.65 m/s`. The 2% difference in `sim_auto_lap` (`98.0%` overall vs. `100.0%` armed) is purely the 10-frame (`0.40 s`) initial `MatColorScanner` color-lock phase.
 3. **Why Real-Video Results Diverge by Capture Type**:
    - `real_smart_car_300` (`raw_car_20261221_153657.mp4`): Recorded cleanly via `record_raw.py` (uncropped 1280x720 FPV), locking `WHITE on DARK GREY` in 10 frames and achieving **100.0% TRACK** with 0 losses.
-   - `real_mat_short` (`logs/mat_drive_20261225_195054.mp4`): A `1920x1056` HUD cockpit recording (rather than raw FPV camera video), causing UI overlays and double-cropping to fragment dash chains (`0.88` avg chain, `29.3% TRACK`, 14 loss episodes) — confirming why raw uncropped video capture (`original.mp4` in Task 8) is essential.
+   - `real_mat_short` (`videos/raw/mat_drive_20261225_195054.mp4`): A `1920x1056` HUD cockpit recording (rather than raw FPV camera video), causing UI overlays and double-cropping to fragment dash chains (`0.88` avg chain, `29.3% TRACK`, 14 loss episodes) — confirming why raw uncropped video capture (`original.mp4` in Task 8) is essential.
    - `real_mat_track_300` (`video/20260629103348.mp4`): Exhibits `0.0% TRACK` under flat-ground FPV dash detection, cleanly exercising the controller's open-loop failsafe progression (`SEEK` -> `COAST` -> `SEARCH` -> `BACKUP`, 203 `SEARCH` / 69 `BACKUP` / 27 `COAST` frames).
 
 ---

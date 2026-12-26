@@ -162,8 +162,8 @@ Every recorded race folder under [`races/`](../races/) passed strict triplet ver
 | [`race_02_sim_auto_lap`](../races/race_02_sim_auto_lap/) | **PASS** | 500 | 25.00 | `640x360` | `848x880` | 98.0% | 107.5 | 152.7 |
 | [`race_03_sim_black_mat`](../races/race_03_sim_black_mat/) | **PASS** | 400 | 25.00 | `640x360` | `848x880` | 97.5% | 108.1 | 148.0 |
 | [`race_04_real_mat_short`](../races/race_04_real_mat_short/) | **PASS** | 116 | 25.00 | `1920x1056` | `848x598` | 0.0%* | 125.7 | 122.9 |
-| [`race_05_real_mat_track`](../races/race_05_real_mat_track/) | **PASS** | 500 | 25.02 | `1920x1080` | `848x602` | 0.0%* | 67.6 | 127.5 |
-| [`race_06_real_smart_car`](../races/race_06_real_smart_car/) | **PASS** | 350 | 25.00 | `1280x720` | `848x880` | 97.1% | 52.2 | 151.6 |
+| `race_05_real_mat_track` | **PASS** | 500 | 25.02 | `1920x1080` | `848x602` | 0.0%* | 67.6 | 127.5 |
+| `race_06_real_smart_car` *(EX5)* | **PASS** | 350 | 25.00 | `1280x720` | `848x880` | 97.1% | 52.2 | 151.6 |
 
 *\*Note: `race_04_real_mat_short` and `race_05_real_mat_track` are open-loop real-camera clips that exercise recovery/scanning states (`SEEK`/`COAST`/`SEARCH`/`BACKUP`); their triplet parity, timestamps, and byte-range bounds are 100% valid.*
 

@@ -1,0 +1,31 @@
+# Graphify scope: EX4 Python & Unity C# code + project Markdown docs
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.webp
+*.gif
+*.tga
+*.psd
+*.ico
+logs/
+races/
+videos/
+my-car-control-master/logs/
+my-car-control-master/video/
+my-car-control-master/assets/
+my-car-control-master/.vscode/
+the simulation/the simulation build/
+the simulation/mini race car project sim/Assets/EasyRoads3D/
+the simulation/mini race car project sim/Assets/ithappy/
+the simulation/mini race car project sim/Assets/TutorialInfo/
+the simulation/mini race car project sim/Assets/DrivepythoonCode/modular_driver/
+the simulation/mini race car project sim/Packages/
+the simulation/mini race car project sim/ProjectSettings/
+.github/

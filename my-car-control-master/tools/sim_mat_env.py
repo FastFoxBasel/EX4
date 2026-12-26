@@ -59,7 +59,6 @@ from modular_driver.config import (
 from modular_driver.controller import LapController
 from modular_driver.display import create_minimap, draw_view
 from modular_driver.drive_auto import AUTO_VARIANT
-from modular_driver.drive_auto_v2 import AUTO_V2_VARIANT, AdaptiveDashFinderV2, LapControllerV2
 from modular_driver.drive_black import BLACK_VARIANT
 from modular_driver.drive_white import WHITE_VARIANT
 from modular_driver.models import Command
@@ -633,11 +632,8 @@ def _build_driver_stack(
     elif mode == "auto":
         variant = AUTO_VARIANT
         controller = LapController()
-    elif mode == "auto_v2":
-        variant = AUTO_V2_VARIANT
-        controller = LapControllerV2()
     else:
-        raise ValueError(f"Unsupported mode {mode!r}; expected one of white, black, auto, auto_v2.")
+        raise ValueError(f"Unsupported mode {mode!r}; expected one of white, black, auto.")
 
     finder = variant.finder_factory()
     finder.line_mode = line_mode if line_mode is not None else (variant.default_line_mode or LINE_MODE)
@@ -1030,7 +1026,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--mode",
-        choices=("white", "black", "auto", "auto_v2"),
+        choices=("white", "black", "auto"),
         default="white",
         help="modular_driver mode to evaluate (default: white).",
     )

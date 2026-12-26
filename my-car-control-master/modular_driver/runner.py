@@ -241,17 +241,9 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     last_canvas_size: tuple[int, int] | None = None
     tuning_panel = None
     if not args.no_window:
-        from .tuning_panel import build_auto_far_tuning_panel, build_auto_speed_tuning_panel
+        from .tuning_panel import build_auto_speed_tuning_panel
 
-        if variant.live_tuning:
-            from .perception_auto_far import FarAdaptiveDashFinder
-
-            if isinstance(finder, FarAdaptiveDashFinder):
-                tuning_panel = build_auto_far_tuning_panel(
-                    finder, extra_top_ref=extra_top_ref, controller=controller
-                )
-        if tuning_panel is None:
-            tuning_panel = build_auto_speed_tuning_panel(controller, finder=lambda: finder)
+        tuning_panel = build_auto_speed_tuning_panel(controller, finder=lambda: finder)
     if not args.no_window:
         cv2.namedWindow(variant.window_name, cv2.WINDOW_NORMAL)
         init_w = 1360 if (tuning_panel is not None and tuning_panel.visible) else 1080

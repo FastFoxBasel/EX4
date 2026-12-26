@@ -113,7 +113,7 @@ flowchart LR
 
 ## 4. Hardware & Network Protocol Summary
 
-All physical hardware constants are defined in [`modular_driver/beginner_car_control.py`](my-car-control-master/modular_driver/beginner_car_control.py) and [`modular_driver/config.py`](my-car-control-master/modular_driver/config.py), with physical measurements stored in [`smart_driver/calibration.json`](my-car-control-master/smart_driver/calibration.json).
+All physical hardware constants are defined in [`modular_driver/beginner_car_control.py`](my-car-control-master/modular_driver/beginner_car_control.py) and [`modular_driver/config.py`](my-car-control-master/modular_driver/config.py), with physical measurements stored in `smart_driver/calibration.json` *(EX5)*.
 
 ### Network & Safety Endpoints
 

@@ -286,7 +286,7 @@ def main() -> None:
     parser.add_argument(
         "--dirs",
         nargs="+",
-        default=["logs", "my-car-control-master/logs"],
+        default=["logs/archive", "logs", "my-car-control-master/logs"],
         help="Relative directories to scan for CSV logs.",
     )
     parser.add_argument(
