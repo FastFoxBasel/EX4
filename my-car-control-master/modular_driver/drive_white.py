@@ -31,7 +31,7 @@ WHITE_VARIANT = DriverVariant(
     cli_description="Follow the coloured toy-mat white centre dashes.",
     default_gain=0.21 * GAIN_MAX,
     default_turn_boost=6.0,
-    default_speed_shift=8,
+    default_speed_shift=6,
     default_line_mode="off",
     default_steady_speed=True,
 )

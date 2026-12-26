@@ -19,9 +19,9 @@ Layers covered:
 
 Usage::
 
-    python my-car-control-master/smart_driver/training/test_race_pipeline.py
-    python my-car-control-master/smart_driver/training/test_race_pipeline.py --check-races races
-    python my-car-control-master/smart_driver/training/test_race_pipeline.py --strict --check-races races
+    python my-car-control-master/tests/test_race_pipeline.py
+    python my-car-control-master/tests/test_race_pipeline.py --check-races races
+    python my-car-control-master/tests/test_race_pipeline.py --strict --check-races races
 """
 from __future__ import annotations
 

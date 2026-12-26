@@ -2,17 +2,16 @@
 
 Evaluates the unmodified ``modular_driver`` perception and ``LapController``
 pipeline across:
-  1. Real recorded RC car videos (play-mat & smart-road datasets),
+  1. Real recorded RC car videos (play-mat datasets under ``videos/raw/``),
   2. Closed-loop headless Play-Mat FPV simulation (``tools/sim_mat_env.py``),
-  3. Optional YOLO11n ONNX object-detector CPU latency (``smart_driver/models/best.onnx``),
-  4. Offline multi-parameter grid sweep (``--sweep``) scoring composite stability + speed.
+  3. Offline multi-parameter grid sweep (``--sweep``) scoring composite stability + speed.
 
-Outputs structured JSON to ``my-car-control-master/tools/benchmark_results.json``.
+Outputs structured JSON to ``races/benchmark_results.json``.
 
 Examples::
 
-    python my-car-control-master/tools/benchmark.py --sweep --onnx
-    python my-car-control-master/tools/benchmark.py --skip-sim --sweep
+    python my-car-control-master/tools/benchmark.py --sweep
+    python my-car-control-master/tools/benchmark.py --skip-sim --sweep --sweep-target real
 """
 from __future__ import annotations
 
@@ -29,11 +28,11 @@ import cv2
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# Path setup (works from either EX5/ or my-car-control-master/)
+# Path setup (works from either EX4/ or my-car-control-master/)
 # ---------------------------------------------------------------------------
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(TOOLS_DIR)          # my-car-control-master/
-REPO_ROOT = os.path.dirname(PROJECT_ROOT)          # EX5/
+REPO_ROOT = os.path.dirname(PROJECT_ROOT)          # EX4/
 
 for _p in (PROJECT_ROOT, TOOLS_DIR):
     if _p not in sys.path:
@@ -52,7 +51,7 @@ from modular_driver.perception_black import BlackDashFinder
 from modular_driver.perception_white import WhiteDashFinder
 
 DEFAULT_OUTPUT_JSON = os.path.join(REPO_ROOT, "races", "benchmark_results.json")
-DEFAULT_ONNX_MODEL = os.path.join(PROJECT_ROOT, "smart_driver", "models", "best.onnx")
+DEFAULT_ONNX_MODEL = ""
 
 
 # ---------------------------------------------------------------------------
@@ -437,7 +436,7 @@ def benchmark_sim_scenario(
         "dark_dashes": bool(dark_dashes),
         "line_mode": line_mode or "off",
         "gain": round(float(gain if gain is not None else STEER_GAIN), 2),
-        "speed_shift": int(speed_shift if speed_shift is not None else (8 if mode == "white" else 4)),
+        "speed_shift": int(speed_shift if speed_shift is not None else (6 if mode == "white" else 4)),
         "frames": frames,
         "fps": round(float(res["fps"]), 2),
         "track_pct": float(res["track_pct"]),
@@ -542,11 +541,10 @@ def run_parameter_sweep(
     use_sim = (target == "sim") and (sim_env is not None)
     if video_path is None:
         video_path = os.path.join(
-            PROJECT_ROOT,
-            "smart_driver",
-            "training",
-            "raw_videos",
-            "raw_car_20261221_153657.mp4",
+            REPO_ROOT,
+            "videos",
+            "raw",
+            "mat_drive_20261225_195054.mp4",
         )
 
     # Pre-decode & prepare frames once for real-video sweeps (~10x faster than re-decoding 18x)
@@ -720,8 +718,8 @@ def main() -> int:
     parser.add_argument(
         "--sweep-target",
         choices=("real", "sim", "both"),
-        default="real",
-        help="Run parameter sweep on real video, simulation, or both (default: real)",
+        default="sim",
+        help="Run parameter sweep on real video, simulation, or both (default: sim)",
     )
     parser.add_argument(
         "--sweep-frames",

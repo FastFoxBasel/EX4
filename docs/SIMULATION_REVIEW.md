@@ -1,13 +1,13 @@
 # Simulation Platform Review & Comparative Analysis
 
-> **Task 3 Deliverable** — Technical evaluation of autonomous RC and mobile-robot simulation platforms for the EX4/EX5 low-cost WiFi FPV RC mini car project (roof-mounted monocular camera, printed play-mat dashed track, 16-byte UDP steering/throttle protocol, Windows PC).  
+> **Task 3 Deliverable** — Technical evaluation of autonomous RC and mobile-robot simulation platforms for the EX4 low-cost WiFi FPV RC mini car project (roof-mounted monocular camera, printed play-mat dashed track, 16-byte UDP steering/throttle protocol, Windows PC).  
 > **Related Docs:** [Project README](../README.md) · [SRS](./SRS.md) · [Optimal Simulation Architecture](./OPTIMAL_SIMULATION.md) · [Control Loop](./CONTROL_LOOP.md) · [Races Catalog](./RACES_CATALOG.md)
 
 ---
 
 ## 1. Real-Hardware Constraints & Evaluation Criteria
 
-Any candidate simulator must minimize the **sim-to-real gap** for our specific physical vehicle (`calibration.json`, `modular_driver/config.py`, and `beginner_car_control.py`):
+Any candidate simulator must minimize the **sim-to-real gap** for our specific physical vehicle (`modular_driver/config.py` and `beginner_car_control.py`):
 
 - **Physical Vehicle & Scale:** 7.0 cm × 3.0 cm mini RC car with a roof-mounted monocular FPV camera at height `h = 4.0 cm` driving on a printed play-mat (`16.0 cm` road width, `8.0 cm` lane width, dashed centerline). All perception geometry in `modular_driver` is expressed in **camera-height units** (`NOMINAL_PERIOD = 1.8 h`, `ROAD_HALF_WIDTH = 3.3 h`, `FOCAL_FRACTION = 0.36`, `HORIZON_FRACTION = 0.57`).
 - **Sensor & Actuation Contract:** Live video arrives via OpenCV `VideoCapture` (`rtsp://172.16.11.1/live/ch00_1`, ~20 ms latency), and actuation leaves via **16-byte UDP packets** to port `23458` (`0xCA 0x47 0xD5 ... 0x99`, `byte[9] = wheel [0–255]` with trimmed center `112 / 0x70`, `byte[10] = speed [0–255]` with stop `128 / 0x80`, `byte[14] = byte[9] ^ byte[10] ^ byte[11]`), sent at a `20 Hz` heartbeat with a `0.35–0.40 s` stale-command failsafe.
@@ -72,7 +72,7 @@ Scoring legend: **High** (native/direct fit), **Med** (achievable with moderate 
   - Strong support for Ackermann steering plugins and deterministic simulation clocks (`/clock`).
 - **Cons:**
   - **Linux-first ecosystem:** Native Windows support for Gazebo Harmonic + ROS 2 is fragile and officially secondary; developers typically fall back to WSL2 or Docker, adding network/GUI/OpenGL friction on Windows laptops.
-  - **Unnecessary middleware complexity:** Our RC car stack is pure Python + OpenCV + raw UDP sockets (`modular_driver` / `smart_driver`). Introducing ROS 2 nodes, DDS discovery, and `cv_bridge` adds substantial engineering overhead with zero hardware benefit.
+  - **Unnecessary middleware complexity:** Our RC car stack is pure Python + OpenCV + raw UDP sockets (`modular_driver`). Introducing ROS 2 nodes, DDS discovery, and `cv_bridge` adds substantial engineering overhead with zero hardware benefit.
 
 ### 4. DonkeyCar Unity Simulator (`gym-donkeycar`)
 - **Architecture:** Prebuilt Unity executable paired with a Python OpenAI Gym wrapper communicating over TCP/WebSocket JSON (`{"msg_type": "control", "steering": ..., "throttle": ...}` + base64 JPEG frames).
@@ -162,7 +162,7 @@ flowchart LR
     end
 
     subgraph CTRL["Unmodified Autonomous Stack"]
-        D["modular_driver / smart_driver\n(Perception + Pure Pursuit + Auto-Speed + Failsafes)"]
+        D["modular_driver\n(Perception + Pure Pursuit + Auto-Speed + Failsafes)"]
     end
 
     U3 <-->|"Real Wire Protocol"| D

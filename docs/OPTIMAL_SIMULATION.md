@@ -1,6 +1,6 @@
 # Optimal Simulation Architecture & Calibration
 
-This document specifies the **two-layer video-driven simulation architecture** designed for the EX5 Autonomous WiFi RC Mini Car project. Both simulation layers faithfully reproduce the physical RC car's sensor-to-actuator contract: **monocular roof-mounted FPV video out $\rightarrow$ unmodified Python vision & control loop $\rightarrow$ 8-bit `<wheel, speed>` steering/throttle actuation in**.
+This document specifies the **two-layer video-driven simulation architecture** designed for the EX4 Autonomous WiFi RC Mini Car project. Both simulation layers faithfully reproduce the physical RC car's sensor-to-actuator contract: **monocular roof-mounted FPV video out $\rightarrow$ unmodified Python vision & control loop $\rightarrow$ 8-bit `<wheel, speed>` steering/throttle actuation in**.
 
 ---
 
@@ -8,7 +8,7 @@ This document specifies the **two-layer video-driven simulation architecture** d
 
 The physical WiFi RC mini car operates over a strict split-brain link:
 1. **Eyes (Video Out):** Roof-mounted monocular camera streaming compressed frames (RTSP over WiFi on the physical car).
-2. **Brain (Perception & Control):** Python `modular_driver` / `smart_driver` processing raw frames in flat-ground camera coordinates (`GroundCamera`) and running `LapController` / `BehaviorController`.
+2. **Brain (Perception & Control):** Python `modular_driver` processing raw frames in flat-ground camera coordinates (`GroundCamera`) and running `LapController`.
 3. **Muscles (Actuation In):** 16-byte UDP control packet on port `23458` carrying 8-bit steering (`byte[9]`, center `112`, lock `±96`) and 8-bit throttle (`byte[10]`, stop `128`), protected by an XOR checksum (`byte[14] = byte[9] ^ byte[10] ^ byte[11]`) and `0xCA 0x47 0xD5 ... 0x99` framing.
 
 To eliminate sim-to-real cheating (such as reading ground-truth spline coordinates or bypassing image processing), our simulation architecture provides **two complementary layers** that share identical track geometry, camera intrinsics, and vehicle scaling:
@@ -34,9 +34,9 @@ flowchart LR
         P_KIN --> P_CAM
     end
 
-    subgraph CTRL["Unmodified Python Control Loop (modular_driver / smart_driver)"]
+    subgraph CTRL["Unmodified Python Control Loop (modular_driver)"]
         PREP["prepare_frame + GroundCamera"]
-        PERC["DashFinder / MatColorScanner\n(white, black, auto, auto_v2, smart)"]
+        PERC["DashFinder / MatColorScanner\n(white, black, auto)"]
         LC["LapController -> <wheel, speed>"]
         REC["Triplet Recorder\noriginal.mp4 + overlay.mp4 + commands.csv"]
         PREP --> PERC --> LC
@@ -52,7 +52,7 @@ flowchart LR
 | Layer | Primary Use Case | Physics & Rendering | Control Loop | Speed / CI |
 | :--- | :--- | :--- | :--- | :--- |
 | **Layer 1: Unity 6 Hybrid Simulator** | Interactive 3D visualization, 4-wheel suspension/slip physics, live FPV + overhead Sky view (`Tab`), dual C#/Python comparison (`M`) | Unity 6000.7.1f1 URP + PhysX (`Rigidbody` + 4 `WheelCollider`s + Ackermann + anti-roll + downforce) | Default: **Python Video Bridge** (`FpvCameraMjpegStreamer` + `RCCarUdpReceiver`)<br>Optional: **Native C#** (`AsyncGPUReadback` + C# port) | Real-time interactive (30 fps MJPEG stream) |
-| **Layer 2: Python Headless Play-Mat FPV Simulator** (`sim_mat_env.py`) | Deterministic closed-loop CI tests, automated parameter sweeps, reproducible Task 8 race triplet generation | Exact Unity 60-point spline play-mat (2000×2923 px) + exact pinhole `cv2.remap` + Ackermann bicycle kinematics | Direct in-process call to unmodified `modular_driver` (`white`, `black`, `auto`, `auto_v2`) | Deterministic, runs on any Windows/Linux CPU without Unity installed |
+| **Layer 2: Python Headless Play-Mat FPV Simulator** (`sim_mat_env.py`) | Deterministic closed-loop CI tests, automated parameter sweeps, reproducible Task 8 race triplet generation | Exact Unity 60-point spline play-mat (2000×2923 px) + exact pinhole `cv2.remap` + Ackermann bicycle kinematics | Direct in-process call to unmodified `modular_driver` (`white`, `black`, `auto`) | Deterministic, runs on any Windows/Linux CPU without Unity installed |
 
 ---
 
@@ -94,7 +94,7 @@ flowchart LR
 - Interactive **`Mode (M)`**, **`Reset (R)`**, and **`Cam (Tab)`** buttons alongside the 4-wheel PhysX telemetry cards and lap timer.
 
 ### 2.4 Unity Python Bridge Launcher (`run_unity_sim.py`)
-[run_unity_sim.py](../my-car-control-master/tools/run_unity_sim.py) resolves the canonical `my-car-control-master` package automatically when present alongside the Unity project (falling back to the local `Assets/DrivepythoonCode/modular_driver`), patches `CAR_IP`, `CONTROL_PORT`, and `RTSP_URL` to loopback without modifying any driver files, supports `--mode white|black|auto|auto_v2|smart|manual`, and forwards `--record-dir` and `--max-frames` cleanly.
+[run_unity_sim.py](../my-car-control-master/tools/run_unity_sim.py) resolves the canonical `my-car-control-master` package automatically, patches `CAR_IP`, `CONTROL_PORT`, and `RTSP_URL` to loopback without modifying any driver files, supports `--mode white|black|auto|manual`, and forwards `--record-dir` and `--max-frames` cleanly.
 
 ```powershell
 # Launch Python control loop against Unity Play Mode (PythonVideoBridge)
@@ -164,7 +164,6 @@ All five simulator configurations were verified end-to-end against unmodified `m
 | `white` (smoke + triplet) | Coloured Play-Mat | 200 (8.0 s) | **100.0%** | **100.0%** | 0 | 0 | 28.1 m | 3.50 m/s | 29.7 ms |
 | `white` | Coloured Play-Mat | 500 (20.0 s) | **100.0%** | **100.0%** | 0 | 0 | 73.2 m | 3.65 m/s | 33.7 ms |
 | `auto` (10-frame scan) | Coloured Play-Mat | 500 (20.0 s) | **98.0%** | **100.0%** | 0 | 0 | 71.6 m | 3.57 m/s | 37.2 ms |
-| `auto_v2` (10-frame scan) | Coloured Play-Mat | 300 (12.0 s) | **96.7%** | **100.0%** | 0 | 0 | 34.4 m | 2.86 m/s | 28.6 ms |
 | `auto --dark-dashes` | Light Mat / Black Dashes | 400 (16.0 s) | **97.5%** | **100.0%** | 0 | 0 | 46.5 m | 2.90 m/s | 15.6 ms |
 | `black --dark-dashes` | Light Mat / Black Dashes | 300 (12.0 s) | **100.0%** | **100.0%** | 0 | 0 | 35.4 m | 2.94 m/s | 15.0 ms |
 

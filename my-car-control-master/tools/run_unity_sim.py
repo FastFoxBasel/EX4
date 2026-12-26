@@ -5,7 +5,7 @@ redirecting:
   - RTSP_URL     -> Unity FPVCamera MJPEG stream (http://127.0.0.1:23459/stream.mjpg)
   - CAR_IP/PORT  -> Unity UDP drive packet receiver (127.0.0.1:23458)
 
-By default, modes white/auto/auto_v2 render the full-resolution camera frame
+By default, modes white/black/auto render the full-resolution camera frame
 behind the detection overlays while keeping perception on the original 424-px
 working band. Pass --lowres-view to display the 424-px work band like the
 original physical car UI.
@@ -16,9 +16,8 @@ remains completely unchanged.
 Usage examples:
     python run_unity_sim.py --mode white
     python run_unity_sim.py --mode white --lowres-view
+    python run_unity_sim.py --mode black
     python run_unity_sim.py --mode auto
-    python run_unity_sim.py --mode auto_v2
-    python run_unity_sim.py --mode smart
     python run_unity_sim.py --mode manual
 """
 from __future__ import annotations
@@ -140,7 +139,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=("white", "black", "auto", "auto_v2", "smart", "manual"),
+        choices=("white", "black", "auto", "manual"),
         default="white",
         help="Which driver entry point to run (default: white).",
     )
@@ -193,7 +192,7 @@ def main() -> None:
         )
 
     apply_unity_patches(args.host, args.udp_port, args.stream_url)
-    if args.mode in ("white", "black", "auto", "auto_v2"):
+    if args.mode in ("white", "black", "auto"):
         install_hires_view(not args.lowres_view)
 
     # Forward any remaining CLI arguments cleanly to the target driver
@@ -211,18 +210,6 @@ def main() -> None:
         from modular_driver import drive_auto
         print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
         drive_auto.main(drive_auto.AUTO_VARIANT)
-    elif args.mode == "auto_v2":
-        from modular_driver import drive_auto_v2
-        print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
-        drive_auto_v2.main()
-    elif args.mode == "smart":
-        try:
-            from smart_driver import drive_smart
-        except ImportError:
-            from modular_driver import drive_smart
-        drive_smart.RTSP_URL = args.stream_url
-        print("[UNITY-SIM] Wait for color lock, then press 'A' in the OpenCV window to arm! ('X' stop, 'Q' quit)")
-        drive_smart.run(drive_smart.parse_args())
     elif args.mode == "manual":
         from modular_driver import beginner_car_control
         print("[UNITY-SIM] Manual keyboard mode: W/S throttle, A/D steer, C center, SPACE/X stop, Q quit.")

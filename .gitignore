@@ -64,3 +64,9 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 [Aa]ssets/[Ss]treamingAssets/aa.meta
 [Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Unity build backup folder (keep .exe build, do not track Unity backup symbols)
+*_BackUpThisFolder_ButDontShipItWithYourGame/
+
+# Graphify internal AST cache (keep GRAPH_REPORT.md and graph.html)
+graphify-out/cache/
