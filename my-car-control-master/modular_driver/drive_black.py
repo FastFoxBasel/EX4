@@ -37,7 +37,6 @@ BLACK_VARIANT = DriverVariant(
     default_auto_speed=True,
     default_auto_speed_min=6,
     default_auto_speed_max=8,
-    default_map_memory=False,
     default_backup_enabled=True,
     default_backup_speed=3,
 )

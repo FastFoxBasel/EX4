@@ -19,7 +19,7 @@ Low-cost consumer WiFi FPV RC cars (~7 cm × 3 cm) ship with **no onboard autono
 ### Core Engineering Challenges
 - **Monocular Geometry & Latency:** Turning a low-mounted, wide-FOV camera feed (~20 ms camera latency) into metrically meaningful ground-plane coordinates (`GroundCamera` pinhole projection in camera-height units) while keeping end-to-end frame processing fast enough for closed-loop control at 20–25 Hz.
 - **Appearance Diversity on Printed Play-Mats:** Detecting and chaining centre dashes reliably across both **white-dash colored play-mats** (with distracting painted curbs, grass, and sand) and **black-dash white mats**, without manual mode selection (`MatColorScanner` in CIE Lab colour space).
-- **Tight Corners & Lost-Line Recovery:** Maintaining track lock through sharp 90° bends, committing to turns when dashes leave the narrow FOV, bridging brief blind spots with rolling 2D dash memory, and executing automatic three-point `BACKUP` manoeuvres when off-track.
+- **Tight Corners & Lost-Line Recovery:** Maintaining track lock through sharp 90° bends, committing to turns when dashes leave the narrow FOV, rejecting faint border-line gaps, and executing automatic three-point `BACKUP` manoeuvres when off-track.
 - **Safe, Reproducible Iteration:** Physical RC testing is bottlenecked by battery life, WiFi interference, and manual car resets. High-fidelity 3D simulation (Unity 6) and fast headless Python simulation enable repeatable regression testing, hyperparameter sweeps, and side-by-side benchmarking before deploying to hardware.
 
 ---
@@ -31,7 +31,7 @@ Low-cost consumer WiFi FPV RC cars (~7 cm × 3 cm) ship with **no onboard autono
 ### In-Scope
 - **Real RC Car Autonomous Driving (`my-car-control-master/modular_driver/`):**
   - Root entry point ([`main.py`](main.py)) launching the CIE Lab auto-color driver ([`drive_auto.py`](my-car-control-master/modular_driver/drive_auto.py)), plus explicit white-dash ([`drive_white.py`](my-car-control-master/modular_driver/drive_white.py)), black-dash ([`drive_black.py`](my-car-control-master/modular_driver/drive_black.py)), and manual keyboard teleoperation ([`beginner_car_control.py`](my-car-control-master/modular_driver/beginner_car_control.py)).
-  - Shared `LapController` state machine (`TRACK`, `RECOVER`, `MEMORY`, `SEEK`, `COAST`, `SEARCH`, `BACKUP`, `LOST`), vision-driven `AUTO_SPEED`, rolling `LocalDashMemory`, and `SafeSender` 20 Hz heartbeat with stall failsafe and `SingleInstanceLock`.
+  - Shared `LapController` state machine (`TRACK`, `RECOVER`, `SEEK`, `COAST`, `SEARCH`, `BACKUP`, `LOST`) with curvature-rate PD damping, straight-road full-lock suppression, vision-driven `AUTO_SPEED`, and `SafeSender` 20 Hz heartbeat with stall failsafe and `SingleInstanceLock`.
 - **Hybrid Unity 6 3D Simulation (`the simulation/mini race car project sim/`):**
   - **Python Video Bridge Mode (Default):** Streams Unity's `FPVCamera` as HTTP MJPEG (`http://127.0.0.1:23459/stream.mjpg`) and consumes unmodified 16-byte UDP packets on `127.0.0.1:23458` via [`run_unity_sim.py`](my-car-control-master/tools/run_unity_sim.py), while allowing `Tab` switching between FPV and overhead Sky views.
   - **Native C# Mode (`M` key):** Self-contained Unity `6000.7.1f1` simulation with `Rigidbody` + 4 `WheelCollider` AWD physics (`RCCarPhysicsController`), `AsyncGPUReadback` native vision/control (`RCCarNativeDriver`), and an in-Unity HUD (`RCCarNativeHud`), plus a prebuilt Windows standalone executable under `the simulation/the simulation build/`.
@@ -69,12 +69,11 @@ flowchart LR
 
     subgraph Perception["Perception Stack"]
         Scanner["MatColorScanner\n(CIE Lab white/black polarity)"]
-        DashFinder["Dash Finder\n(White / Black / Adaptive)"]
-        Mem["LocalDashMemory\n(Rolling 2D body-frame map)"]
+        DashFinder["Dash Finder\n(White / Black + Border Mask / Adaptive)"]
     end
 
     subgraph Control["Control & Safety Loop"]
-        LapCtrl["LapController FSM\n(TRACK, RECOVER, MEMORY, SEEK,\nCOAST, SEARCH, BACKUP, LOST)"]
+        LapCtrl["LapController FSM\n(TRACK, RECOVER, SEEK, COAST,\nSEARCH, BACKUP, LOST)"]
         Sender["SafeSender (20 Hz Heartbeat)\n+ SingleInstanceLock (:23459)"]
     end
 
@@ -91,10 +90,7 @@ flowchart LR
 
     FrameIn --> Prep --> CamModel
     CamModel --> Scanner --> DashFinder
-    DashFinder <--> Mem
-
     DashFinder --> LapCtrl
-    Mem <--> LapCtrl
     LapCtrl --> Sender
 
     Sender --> UdpOut
@@ -145,8 +141,9 @@ ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99
 | `15` | Trailer | `0x99` | Fixed end-of-packet marker |
 
 ### Camera & Track Geometry Constants (`modular_driver/config.py`)
-- **Camera intrinsics:** `WORK_WIDTH = 424 px`, `FOCAL_FRACTION = 0.36`, `HORIZON_FRACTION = 0.57` (online pitch tracking within `[0.48, 0.68]` in steps of `0.025`).
-- **Dimensionless play-mat scale (in camera-height units `ch`):** `NOMINAL_PERIOD = 1.8 ch`, `ROAD_HALF_WIDTH = 3.3 ch`, `LOOKAHEAD = 2.0 * P`, `MAX_RANGE = 5.2 * P`.
+- **Camera intrinsics:** `WORK_WIDTH = 424 px`, `FOCAL_FRACTION = 0.36`, `HORIZON_FRACTION = 0.57` (online pitch tracking within `[0.48, 0.68]` every `25` frames in steps of `0.025`).
+- **Dimensionless play-mat scale (in camera-height units `ch`):** `NOMINAL_PERIOD = 1.8 ch`, `ROAD_HALF_WIDTH = 3.3 ch`, `LOOKAHEAD = 2.0 * P` (`LOOKAHEAD_CORNER = 2.75 * P`), `HUG_INSIDE = 0.85 * P`, `MAX_RANGE = 5.2 * P`.
+- **Black-dash defaults (`BLACK_VARIANT`):** `auto_speed=True` (`6..8`), `steady_speed=True` (coupled ON whenever `auto_speed` is enabled), `turn_boost=6`, `line_mode="inside"`, `gain=126.0`, solid black border masking.
 
 ---
 
@@ -201,8 +198,7 @@ EX4/
 │   │   ├── camera.py                          # GroundCamera pinhole model, prepare_frame, LatestFrame
 │   │   ├── hardware.py                        # SafeSender 20 Hz heartbeat & SingleInstanceLock
 │   │   ├── perception_{base,white,black,auto}.py
-│   │   ├── controller.py                      # LapController FSM + auto-speed + backup manoeuvre
-│   │   ├── map_memory.py                      # Short-term rolling body-frame dash memory
+│   │   ├── controller.py                      # LapController FSM + PD damping + auto-speed + backup manoeuvre
 │   │   ├── runner.py                          # Main loop, CLI, hotkeys, logging, --record-dir & DriveTimer
 │   │   ├── drive_{auto,white,black}.py
 │   │   └── display.py / minimap.py / tuning_panel.py / accel.py
@@ -282,7 +278,7 @@ Connect your PC to the RC car's WiFi network (`172.16.11.1`), then run:
 | Task 2 | [`docs/SRS.md`](docs/SRS.md) | Software Requirements Specification (functional, non-functional, hardware & interface requirements) |
 | Task 3 | [`docs/SIMULATION_REVIEW.md`](docs/SIMULATION_REVIEW.md) | Review and trade-off analysis of 8 simulation environments and approaches |
 | Task 4 | [`docs/OPTIMAL_SIMULATION.md`](docs/OPTIMAL_SIMULATION.md) | Design and justification of the selected hybrid Unity 6 + Headless Python simulation architecture |
-| Task 5 | [`docs/CONTROL_LOOP.md`](docs/CONTROL_LOOP.md) | Perception geometry, dash chaining, `LapController` FSM, auto-speed, dash memory & safety heartbeat |
+| Task 5 | [`docs/CONTROL_LOOP.md`](docs/CONTROL_LOOP.md) | Perception geometry, dash chaining, `LapController` FSM, PD damping, auto-speed & safety heartbeat |
 | Task 6 | [`docs/TRAINING_AND_BENCHMARK.md`](docs/TRAINING_AND_BENCHMARK.md) | Classical calibration, CIE Lab auto-scan, offline parameter sweeps & quantitative driving benchmarks |
 | Task 7 | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) | Unit, triplet integration, simulation-in-the-loop, and physical hardware verification strategy |
 | Task 8 | [`docs/RACES_CATALOG.md`](docs/RACES_CATALOG.md) & [`races/`](races/) | Catalog of verified autonomous race triplets and historical real-car telemetry audit |

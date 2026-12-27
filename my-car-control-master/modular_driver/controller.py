@@ -54,8 +54,6 @@ from .config import (
     GAIN_TURN_FACTOR,
     LEAD_MIN_DASH,
     LEAD_TOLERANCE,
-    MAP_MEMORY,
-    MAP_MEMORY_CORRIDOR,
     P,
     RECOVER_CORRIDOR,
     RECOVER_DEADBAND,
@@ -99,7 +97,6 @@ from .config import (
     TURN_TRIM_MIN,
     TURN_TRIM_TICKS,
 )
-from .map_memory import GhostPursuit, LocalDashMemory
 from .models import Command, Dash, Perception
 from .beginner_car_control import clamp
 
@@ -118,10 +115,6 @@ class LapController:
         self.auto_speed_min = AUTO_SPEED_MIN_SHIFT
         self.auto_speed_max = AUTO_SPEED_MAX_SHIFT
         self.auto_speed_level = 0.0
-        self.map_memory_enabled = MAP_MEMORY
-        self.map_memory = LocalDashMemory()
-        self._last_cmd_throttle = int(THROTTLE_STOP)
-        self._last_cmd_steer_norm = 0.0
         self.turn_boost = float(TURN_BOOST)
         self._joining = False
         self.backup_enabled = BACKUP_ENABLED
@@ -233,9 +226,6 @@ class LapController:
         self._steer = 0.0
         self._bend = 0.0
         self.auto_speed_level = 0.0
-        self.map_memory.reset()
-        self._last_cmd_throttle = int(THROTTLE_STOP)
-        self._last_cmd_steer_norm = 0.0
         self._turn_memory = 0.0
         self._commit_dir = 0.0
         self._commit_ok = 0
@@ -254,9 +244,6 @@ class LapController:
         self._steer = 0.0
         self._throttle = float(THROTTLE_STOP)
         self._backup = None
-        self.map_memory.reset()
-        self._last_cmd_throttle = int(THROTTLE_STOP)
-        self._last_cmd_steer_norm = 0.0
         self._reset_deriv()
 
     # -------------------------------------------------------------- update
@@ -264,17 +251,11 @@ class LapController:
         if not self.armed or perc is None:
             self._backup = None
             return self._decide(perc, now)
-        if self.map_memory_enabled:
-            self.map_memory.predict(self._last_cmd_throttle, self._last_cmd_steer_norm, now)
         if self._backup is not None:
-            cmd = self._backup_step(perc, now)
-        else:
-            cmd = self._decide(perc, now)
-            if self.backup_enabled and self._should_back_up(cmd, now):
-                cmd = self._start_backup(perc, now)
-        self._last_cmd_throttle = int(cmd.throttle)
-        rng = float(self.right_range if self._steer > 0 else self.left_range) or 1.0
-        self._last_cmd_steer_norm = float(np.clip(self._steer / rng, -1.0, 1.0))
+            return self._backup_step(perc, now)
+        cmd = self._decide(perc, now)
+        if self.backup_enabled and self._should_back_up(cmd, now):
+            cmd = self._start_backup(perc, now)
         return cmd
 
     # ------------------------------------------------------------ back up
@@ -401,13 +382,6 @@ class LapController:
                     self._commit_ok += 1
                     if self._commit_ok >= COMMIT_RELEASE_FRAMES:
                         self._commit_dir = 0.0
-            if self.map_memory_enabled:
-                self.map_memory.observe(
-                    perc,
-                    now,
-                    throttle=self._last_cmd_throttle,
-                    steer_norm=self._last_cmd_steer_norm,
-                )
             return self._track(perc, now)
 
         self._commit_ok = 0
@@ -425,13 +399,6 @@ class LapController:
         recover = self._recover(perc, now)
         if recover is not None:
             return recover
-        if self.map_memory_enabled:
-            seek = self._seek(perc, now, require_corridor=True)
-            if seek is not None:
-                return seek
-            mem_cmd = self._memory_follow(now)
-            if mem_cmd is not None:
-                return mem_cmd
         seek = self._seek(perc, now)
         if seek is not None:
             return seek
@@ -494,54 +461,7 @@ class LapController:
         return f"  [finishing {'right' if self._commit_dir > 0 else 'left'} turn]"
 
     # -------------------------------------------------------------- states
-    def _memory_follow(self, now: float) -> Command | None:
-        """Steer along fresh remembered dashes when live vision is briefly blind."""
-        ghost: GhostPursuit | None = self.map_memory.build_ghost_pursuit()
-        if ghost is None:
-            return None
-        tx, tz = ghost.target
-        bearing = math.atan2(tx, max(tz, 0.1))
-        self._aim_bearing = bearing
-        if abs(bearing) > math.radians(12):
-            self._last_target_side = math.copysign(1.0, bearing)
-
-        bend_turn = abs(ghost.turn_ahead) / math.radians(BEND_FULL_TURN_DEG)
-        bend_curv = abs(ghost.curvature) / BEND_FULL_CURVATURE
-        bend = float(np.clip(max(bend_turn, bend_curv), 0.0, 1.0))
-        rate = BEND_RISE if bend > self._bend else BEND_FALL
-        self._bend += rate * (bend - self._bend)
-        self.gain_factor = GAIN_STRAIGHT_FACTOR + self._bend * (GAIN_TURN_FACTOR - GAIN_STRAIGHT_FACTOR)
-
-        desired = self.gain * self.gain_factor * ghost.curvature
-        same_way = (
-            abs(ghost.turn_ahead) < math.radians(TIGHT_STRAIGHT_IGNORE_DEG)
-            or ghost.turn_ahead * ghost.curvature > 0
-        )
-        self.tight = self._bend >= TIGHT_BEND and abs(ghost.curvature) >= TIGHT_MIN_CURV and same_way
-        if self.tight:
-            desired = self.right_range if ghost.curvature > 0 else -self.left_range
-        desired = float(np.clip(desired, -self.left_range, self.right_range))
-        target_steer = self._steer + STEER_SMOOTHING * (desired - self._steer)
-        step = float(np.clip(target_steer - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
-        self._steer += step
-
-        frac = self._steer / float(self.right_range if self._steer > 0 else self.left_range)
-        self._turn_memory += TURN_MEMORY_RATE * (frac - self._turn_memory)
-
-        creep = self._creep_throttle()
-        if creep > self._throttle:
-            self._throttle = min(creep, self._throttle + THROTTLE_RAMP_PER_FRAME)
-        else:
-            self._throttle = creep
-        return Command(
-            self.steer_byte(),
-            clamp(int(round(self._throttle)), THROTTLE_STOP, 0xFF),
-            "MEMORY",
-            f"{ghost.n_points} remembered dashes  curv {ghost.curvature:+.2f}  age {ghost.min_age:.2f}s"
-            + self._commit_note(),
-        )
-
-    def _seek(self, perc: Perception, now: float, *, require_corridor: bool = False) -> Command | None:
+    def _seek(self, perc: Perception, now: float) -> Command | None:
         """The line is lost but a dash is visible: steer toward it until more appear."""
         def curv(q: Dash) -> float:
             return 2.0 * q.X / max(q.X * q.X + q.Z * q.Z, (0.5 * P) ** 2)
@@ -560,20 +480,6 @@ class LapController:
         ]
         if not options:
             return None
-        if self.map_memory_enabled and self.map_memory.count > 0:
-            corridor_opts = self.map_memory.filter_seek_candidates(options)
-            if require_corridor:
-                # Reject out-of-corridor dashes (e.g. other lanes across infield) when memory is fresh
-                in_corr = [
-                    q for q in options
-                    if (d := self.map_memory.distance_to_memory(q.X, q.Z)) is not None
-                    and d <= MAP_MEMORY_CORRIDOR
-                ]
-                if not in_corr:
-                    return None
-                options = in_corr
-            else:
-                options = corridor_opts
         d = min(options, key=lambda q: math.hypot(q.X, q.Z))
         self._aim_bearing = math.atan2(d.X, max(d.Z, 0.1))
         curvature = curv(d)

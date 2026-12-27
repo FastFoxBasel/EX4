@@ -30,7 +30,7 @@ public class RCCarSimController : MonoBehaviour
     public int throttleStopByte = 128;     // 0x80 motor off
     public int throttleDeadband = 4;
 
-    [Header("Motion Physics (matched to map_memory.py)")]
+    [Header("Motion Physics")]
     public float speedPerTick = 0.09f;     // m/s per throttle tick above/below stop
     public float maxForwardSpeed = 3.5f;   // m/s
     public float maxReverseSpeed = 2.0f;   // m/s

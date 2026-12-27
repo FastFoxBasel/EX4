@@ -42,7 +42,6 @@ STATE_COLOURS: dict[str, tuple[int, int, int]] = {
     "TRACK": (115, 220, 125),
     "COAST": (70, 195, 235),
     "SEEK": (210, 195, 85),
-    "MEMORY": (215, 145, 225),
     "RECOVER": (210, 130, 215),
     "SEARCH": (70, 150, 235),
     "BACKUP": (65, 120, 235),
@@ -56,7 +55,6 @@ STATE_LABELS: dict[str, str] = {
     "TRACK": "Track",
     "COAST": "Coast",
     "SEEK": "Seek",
-    "MEMORY": "Memory",
     "RECOVER": "Recover",
     "SEARCH": "Search",
     "BACKUP": "Backup",
@@ -397,8 +395,6 @@ def _draw_telemetry_strip(
     auto_min = int(info.get("auto_speed_min", 0) or 0)
     auto_max = int(info.get("auto_speed_max", 0) or 0)
     auto_lvl = float(info.get("auto_speed_level", 0.0) or 0.0)
-    map_mem = bool(info.get("map_memory", False))
-    map_mem_n = int(info.get("map_memory_count", 0) or 0)
     line_mode = str(info.get("line_mode", "off"))
     bkup_val = f"{info.get('backup_speed', 0)}x" if info.get("backup") else "off"
 
@@ -450,15 +446,12 @@ def _draw_telemetry_strip(
     auto_col = ACCENT if auto_spd else TEXT_MUTED
     steady_txt = "Auto" if auto_spd else ("On" if info.get("steady") else "Off")
     steady_col = TEXT_MUTED if auto_spd else (TEXT_PRIMARY if info.get("steady") else TEXT_MUTED)
-    mem_txt = f"On({map_mem_n})" if map_mem else "Off"
-    mem_col = (215, 145, 225) if map_mem else TEXT_MUTED
     metrics: list[tuple[str, str, tuple[int, int, int]]] = [
         ("Throttle", f"{int(cmd.throttle):3d}", TEXT_PRIMARY),
         ("Gain", f"{gain_val:.0f} ({gain_pct}%)", TEXT_PRIMARY),
         ("Boost", f"{boost_val:.0f}", ACCENT if boost_val > 0 else TEXT_SECONDARY),
         ("Speed", speed_txt, speed_col),
         ("AutoSpd", auto_txt, auto_col),
-        ("MapMem", mem_txt, mem_col),
         ("Line", line_mode, TEXT_PRIMARY),
         ("Backup", bkup_val, TEXT_PRIMARY if info.get("backup") else TEXT_MUTED),
         ("Steady", steady_txt, steady_col),
@@ -505,7 +498,6 @@ def _draw_footer(foot: np.ndarray, info: dict[str, Any]) -> None:
         ("U", "AutoSpd"),
         ("1/2", "Min"),
         ("3/4", "Max"),
-        ("L", "MapMem"),
         ("T", "Boost"),
         ("C", "Mark"),
     ]

@@ -24,34 +24,34 @@
     "semantic_hash": "e8398a0b7961dbf0e925865fe925e013"
   },
   "my-car-control-master/modular_driver/config.py": {
-    "mtime": 1798223755.8416564,
-    "seen": 1798239072.0959694,
-    "ast_hash": "0569abaeebc99e6caa4c173a2831e5cf",
-    "semantic_hash": "0569abaeebc99e6caa4c173a2831e5cf"
+    "mtime": 1798333478.6531723,
+    "seen": 1798333623.4629326,
+    "ast_hash": "77aa5ea9943b05fe3aff7ef680da9d32",
+    "semantic_hash": "77aa5ea9943b05fe3aff7ef680da9d32"
   },
   "my-car-control-master/modular_driver/controller.py": {
-    "mtime": 1798222397.001593,
-    "seen": 1798239072.0959725,
-    "ast_hash": "c5c227caf05a696efe73079554a0bead",
-    "semantic_hash": "c5c227caf05a696efe73079554a0bead"
+    "mtime": 1798333479.0033529,
+    "seen": 1798333623.4629369,
+    "ast_hash": "d1dfba14eefb008f9cf36eb328e4495e",
+    "semantic_hash": "d1dfba14eefb008f9cf36eb328e4495e"
   },
   "my-car-control-master/modular_driver/display.py": {
-    "mtime": 1798220618.3400707,
-    "seen": 1798239072.095975,
-    "ast_hash": "ea7848dd00524898162f9d5ef8f0776a",
-    "semantic_hash": "ea7848dd00524898162f9d5ef8f0776a"
+    "mtime": 1798333480.0327392,
+    "seen": 1798333623.4629405,
+    "ast_hash": "992ab51456b25d8f05dc98fcf1297715",
+    "semantic_hash": "992ab51456b25d8f05dc98fcf1297715"
   },
   "my-car-control-master/modular_driver/drive_auto.py": {
-    "mtime": 1798221586.5785286,
-    "seen": 1798239072.0959778,
-    "ast_hash": "30ca5e786a1926f7fb62cfe9047a07a2",
-    "semantic_hash": "30ca5e786a1926f7fb62cfe9047a07a2"
+    "mtime": 1798329819.5987377,
+    "seen": 1798333623.4629433,
+    "ast_hash": "ac9c883525d1c76636e9ad5f98fb3081",
+    "semantic_hash": "ac9c883525d1c76636e9ad5f98fb3081"
   },
   "my-car-control-master/modular_driver/drive_black.py": {
-    "mtime": 1798153728.6136413,
-    "seen": 1798239072.0959857,
-    "ast_hash": "8222c621f0be24495e3461ae38151e46",
-    "semantic_hash": "8222c621f0be24495e3461ae38151e46"
+    "mtime": 1798333479.3371074,
+    "seen": 1798333623.4629464,
+    "ast_hash": "e229a2ed77f81f43024335609ef4c16c",
+    "semantic_hash": "e229a2ed77f81f43024335609ef4c16c"
   },
   "my-car-control-master/modular_driver/drive_white.py": {
     "mtime": 1798250560.6602576,
@@ -71,17 +71,11 @@
     "ast_hash": "b0fb78eecb82a458980459879912dbd4",
     "semantic_hash": "b0fb78eecb82a458980459879912dbd4"
   },
-  "my-car-control-master/modular_driver/map_memory.py": {
-    "mtime": 1798026777.6664324,
-    "seen": 1798239072.0959964,
-    "ast_hash": "e894ddbc02d556143d9f2cb498600239",
-    "semantic_hash": "e894ddbc02d556143d9f2cb498600239"
-  },
   "my-car-control-master/modular_driver/minimap.py": {
-    "mtime": 1798026917.2326846,
-    "seen": 1798239072.095999,
-    "ast_hash": "1842fb97a5e7af237a559f2d56c2bf23",
-    "semantic_hash": "1842fb97a5e7af237a559f2d56c2bf23"
+    "mtime": 1798333480.3754652,
+    "seen": 1798333623.4629617,
+    "ast_hash": "95398ff9896245a999196078897b72c6",
+    "semantic_hash": "95398ff9896245a999196078897b72c6"
   },
   "my-car-control-master/modular_driver/models.py": {
     "mtime": 1798160325.559767,
@@ -96,16 +90,16 @@
     "semantic_hash": "ea0a631f814f9a34f5c9920ed4c469ec"
   },
   "my-car-control-master/modular_driver/perception_base.py": {
-    "mtime": 1798223756.2828188,
-    "seen": 1798239072.0960093,
-    "ast_hash": "c83c4ece29f4a92ccb1f6638f8900433",
-    "semantic_hash": "c83c4ece29f4a92ccb1f6638f8900433"
+    "mtime": 1798331273.8244207,
+    "seen": 1798333623.462972,
+    "ast_hash": "58b5f8043592b3bd238db683ec01b371",
+    "semantic_hash": "58b5f8043592b3bd238db683ec01b371"
   },
   "my-car-control-master/modular_driver/perception_black.py": {
-    "mtime": 1798160327.848045,
-    "seen": 1798239072.0960119,
-    "ast_hash": "2d4e87ea5a078cb749a73f94132f67e1",
-    "semantic_hash": "2d4e87ea5a078cb749a73f94132f67e1"
+    "mtime": 1798330916.8796291,
+    "seen": 1798333623.462975,
+    "ast_hash": "f68a2901cd6ae4d373398edbaf1a61d3",
+    "semantic_hash": "f68a2901cd6ae4d373398edbaf1a61d3"
   },
   "my-car-control-master/modular_driver/perception_white.py": {
     "mtime": 1798223300.791082,
@@ -114,16 +108,16 @@
     "semantic_hash": "76919413bb01a24b30d9362bb8cd406d"
   },
   "my-car-control-master/modular_driver/runner.py": {
-    "mtime": 1798242807.2850754,
-    "seen": 1798243008.1347964,
-    "ast_hash": "42854d9467e093b216c104b68a14b666",
-    "semantic_hash": "42854d9467e093b216c104b68a14b666"
+    "mtime": 1798333479.7152114,
+    "seen": 1798333623.4629815,
+    "ast_hash": "c7721c7a08385f270f75862f1fbe0e1f",
+    "semantic_hash": "c7721c7a08385f270f75862f1fbe0e1f"
   },
   "my-car-control-master/modular_driver/tuning_panel.py": {
-    "mtime": 1798242834.0072522,
-    "seen": 1798243008.134801,
-    "ast_hash": "0ceed4fc5b12f6a335a433a8648d5513",
-    "semantic_hash": "0ceed4fc5b12f6a335a433a8648d5513"
+    "mtime": 1798333480.728338,
+    "seen": 1798333623.462984,
+    "ast_hash": "66c7fd4c7f1ebf295ec53a0d23a9ac36",
+    "semantic_hash": "66c7fd4c7f1ebf295ec53a0d23a9ac36"
   },
   "my-car-control-master/tools/audit_logs.py": {
     "mtime": 1798242809.1685755,
@@ -144,10 +138,10 @@
     "semantic_hash": "913b418ae65c549b40d7f64718cba622"
   },
   "my-car-control-master/tools/sim_mat_env.py": {
-    "mtime": 1798242834.6360345,
-    "seen": 1798243008.1348183,
-    "ast_hash": "3f4d0c17bc044650df00be2a0d67f953",
-    "semantic_hash": "3f4d0c17bc044650df00be2a0d67f953"
+    "mtime": 1798333481.067759,
+    "seen": 1798333623.463005,
+    "ast_hash": "47fef3e0de8f798332fe7887ce157026",
+    "semantic_hash": "47fef3e0de8f798332fe7887ce157026"
   },
   "the simulation/mini race car project sim/Assets/Editor/BuildPlayMatTrack.cs": {
     "mtime": 1798231260.8737044,
@@ -222,10 +216,10 @@
     "semantic_hash": "71c15f68c65240ae220b2553e5f46e29"
   },
   "the simulation/mini race car project sim/Assets/RCCar/Scripts/RCCarSimController.cs": {
-    "mtime": 1798231260.9613607,
-    "seen": 1798239072.096075,
-    "ast_hash": "d1d0aceab55027d9c9d93c414ae02e4b",
-    "semantic_hash": "d1d0aceab55027d9c9d93c414ae02e4b"
+    "mtime": 1798333481.3842185,
+    "seen": 1798333623.4630506,
+    "ast_hash": "6e8d7d6e59f0df96a5044c0854d1e9dc",
+    "semantic_hash": "6e8d7d6e59f0df96a5044c0854d1e9dc"
   },
   "the simulation/mini race car project sim/Assets/RCCar/Scripts/RCCarUdpReceiver.cs": {
     "mtime": 1798231260.9613607,
@@ -233,71 +227,65 @@
     "ast_hash": "eed0b6fe0f1f562c405f0f305cc745d3",
     "semantic_hash": "eed0b6fe0f1f562c405f0f305cc745d3"
   },
-  "the simulation/mini race car project sim/mini race car project sim.slnx": {
-    "mtime": 1798231262.1596315,
-    "seen": 1798239072.096085,
-    "ast_hash": "3721e7138e250f7349f31f9d55437c2c",
-    "semantic_hash": "3721e7138e250f7349f31f9d55437c2c"
-  },
   "README.md": {
-    "mtime": 1798311221.3601484,
-    "seen": 1798311249.6393983,
-    "ast_hash": "431385984ab66b968aa24f5935801f53",
-    "semantic_hash": "431385984ab66b968aa24f5935801f53"
+    "mtime": 1798333573.1224625,
+    "seen": 1798333623.4630566,
+    "ast_hash": "c3ab52bf26248a6bb03a2645e6907c50",
+    "semantic_hash": "c3ab52bf26248a6bb03a2645e6907c50"
   },
   "docs/CONCLUSION.md": {
-    "mtime": 1798242908.5419078,
-    "seen": 1798243008.1348832,
-    "ast_hash": "804bf173144fe2059f2e591370a2b36a",
-    "semantic_hash": "804bf173144fe2059f2e591370a2b36a"
+    "mtime": 1798251319.5733697,
+    "seen": 1798333623.4630594,
+    "ast_hash": "4f8a9803436ad3aba285785452345e55",
+    "semantic_hash": "4f8a9803436ad3aba285785452345e55"
   },
   "docs/CONTROL_LOOP.md": {
-    "mtime": 1798235003.5081067,
-    "seen": 1798239072.0960925,
-    "ast_hash": "67653432b976ca5ccd08f4c7ec880f70",
-    "semantic_hash": "67653432b976ca5ccd08f4c7ec880f70"
+    "mtime": 1798333573.4958613,
+    "seen": 1798333623.4630625,
+    "ast_hash": "93e7d8565382126e0eef1cced4abf895",
+    "semantic_hash": "93e7d8565382126e0eef1cced4abf895"
   },
   "docs/OPTIMAL_SIMULATION.md": {
-    "mtime": 1798235221.4371102,
-    "seen": 1798239072.0960946,
-    "ast_hash": "faf8dbf3084717b448d71931c1487047",
-    "semantic_hash": "faf8dbf3084717b448d71931c1487047"
+    "mtime": 1798246466.0551546,
+    "seen": 1798333623.4630654,
+    "ast_hash": "c226754bb2be1f039be3f2eb9be4adf0",
+    "semantic_hash": "c226754bb2be1f039be3f2eb9be4adf0"
   },
   "docs/RACES_CATALOG.md": {
-    "mtime": 1798242908.5626955,
-    "seen": 1798243008.1348925,
-    "ast_hash": "7b55a2a8993ceedccba8c01265eee43c",
-    "semantic_hash": "7b55a2a8993ceedccba8c01265eee43c"
+    "mtime": 1798251318.5837412,
+    "seen": 1798333623.463068,
+    "ast_hash": "d070c2ec28c9f9b81378bda93d103c96",
+    "semantic_hash": "d070c2ec28c9f9b81378bda93d103c96"
   },
   "docs/SIMULATION_REVIEW.md": {
-    "mtime": 1798234878.1599932,
-    "seen": 1798239072.0960996,
-    "ast_hash": "d3bb4829bd65861d63fc5ec4f8dad8ff",
-    "semantic_hash": "d3bb4829bd65861d63fc5ec4f8dad8ff"
+    "mtime": 1798246465.6467516,
+    "seen": 1798333623.4630706,
+    "ast_hash": "d1219b13f9b40c75ddbd569cecd93d64",
+    "semantic_hash": "d1219b13f9b40c75ddbd569cecd93d64"
   },
   "docs/SRS.md": {
-    "mtime": 1798242908.6302752,
-    "seen": 1798243008.1348991,
-    "ast_hash": "6471da5916059412b5faa296d0e1c7a9",
-    "semantic_hash": "6471da5916059412b5faa296d0e1c7a9"
+    "mtime": 1798333573.9790108,
+    "seen": 1798333623.4630735,
+    "ast_hash": "c93f0756139f2a499ae3db303c814435",
+    "semantic_hash": "c93f0756139f2a499ae3db303c814435"
   },
   "docs/TESTING_STRATEGY.md": {
-    "mtime": 1798242908.637764,
-    "seen": 1798243008.134902,
-    "ast_hash": "294e51b7a13abf8a3d2b451fc6e549cd",
-    "semantic_hash": "294e51b7a13abf8a3d2b451fc6e549cd"
+    "mtime": 1798251319.050295,
+    "seen": 1798333623.4630766,
+    "ast_hash": "de1a500e6d8d98de5f96261864e419c2",
+    "semantic_hash": "de1a500e6d8d98de5f96261864e419c2"
   },
   "docs/TRAINING_AND_BENCHMARK.md": {
-    "mtime": 1798242908.6557784,
-    "seen": 1798243008.1349049,
-    "ast_hash": "a7f092eacbd92147a97d6d25db3a4b8c",
-    "semantic_hash": "a7f092eacbd92147a97d6d25db3a4b8c"
+    "mtime": 1798246849.1736755,
+    "seen": 1798333623.4630795,
+    "ast_hash": "6692c94dc03768968cb25e873c65027f",
+    "semantic_hash": "6692c94dc03768968cb25e873c65027f"
   },
   "my-car-control-master/tests/test_race_pipeline.py": {
-    "mtime": 1798246429.302499,
-    "seen": 1798311249.639287,
-    "ast_hash": "b7017b7939aec57b534f99ce05bdc800",
-    "semantic_hash": "b7017b7939aec57b534f99ce05bdc800"
+    "mtime": 1798330950.4230337,
+    "seen": 1798333623.4629874,
+    "ast_hash": "14391bf46c3167a2b4e8c657f653cdf3",
+    "semantic_hash": "14391bf46c3167a2b4e8c657f653cdf3"
   },
   "main.py": {
     "mtime": 1798308972.8495765,

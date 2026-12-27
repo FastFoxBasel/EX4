@@ -49,7 +49,6 @@ from modular_driver.config import (
     DEFAULT_SPEED_SHIFT,
     FOCAL_FRACTION,
     LINE_MODE,
-    MAP_MEMORY,
     STEADY_SPEED,
     STEER_GAIN,
     STEER_LOCK_TICKS,
@@ -619,7 +618,6 @@ def _build_driver_stack(
     speed_shift: int | None,
     line_mode: str | None,
     auto_speed: bool,
-    map_memory: bool,
     scan_frames: int,
 ) -> tuple[DriverVariant, Any, LapController, MatColorScanner | None]:
     """Instantiate the unmodified modular_driver perception + controller stack for ``mode``."""
@@ -665,9 +663,6 @@ def _build_driver_stack(
         variant.default_auto_speed_min if variant.default_auto_speed_min is not None else AUTO_SPEED_MIN_SHIFT,
         variant.default_auto_speed_max if variant.default_auto_speed_max is not None else AUTO_SPEED_MAX_SHIFT,
     )
-    controller.map_memory_enabled = bool(map_memory) or (
-        variant.default_map_memory if variant.default_map_memory is not None else MAP_MEMORY
-    )
     controller.turn_boost = float(
         variant.default_turn_boost if variant.default_turn_boost is not None else TURN_BOOST
     )
@@ -691,7 +686,6 @@ def run_sim_race(
     speed_shift: int | None = None,
     line_mode: str | None = None,
     auto_speed: bool = False,
-    map_memory: bool = False,
     scan_frames: int = AUTO_SCAN_CONFIRM_FRAMES,
     show_window: bool = False,
     world: PlayMatWorld | None = None,
@@ -711,7 +705,6 @@ def run_sim_race(
         speed_shift=speed_shift,
         line_mode=line_mode,
         auto_speed=auto_speed,
-        map_memory=map_memory,
         scan_frames=scan_frames,
     )
     if not variant.auto_color:
@@ -814,10 +807,6 @@ def run_sim_race(
                             controller.set_auto_speed_bounds(min_shift=int(dispatched.default_auto_speed_min))
                         if dispatched.default_auto_speed_max is not None:
                             controller.set_auto_speed_bounds(max_shift=int(dispatched.default_auto_speed_max))
-                        if not map_memory and dispatched.default_map_memory is not None:
-                            controller.map_memory_enabled = bool(dispatched.default_map_memory)
-                            if not controller.map_memory_enabled:
-                                controller.map_memory.reset()
                         minimap.show_paint_feedback = dispatched.show_paint_feedback
                         minimap.mode_label = f"Sim Auto ({dispatched.mode_label}): {prof.short_label}"
                     else:
@@ -835,11 +824,6 @@ def run_sim_race(
                 cmd = controller.update(perc, t_sim)
 
             # 3. Record triplet outputs BEFORE stepping car to next frame
-            mem_pts, mem_poly = (
-                controller.map_memory.snapshot()
-                if controller.map_memory_enabled
-                else ([], np.zeros((0, 2), dtype=np.float64))
-            )
             info = {
                 "gain": controller.gain,
                 "turn_trim": controller.turn_trim,
@@ -849,10 +833,6 @@ def run_sim_race(
                 "auto_speed_min": controller.auto_speed_min,
                 "auto_speed_max": controller.auto_speed_max,
                 "auto_speed_level": controller.auto_speed_level,
-                "map_memory": controller.map_memory_enabled,
-                "map_memory_count": controller.map_memory.count,
-                "map_memory_points": mem_pts,
-                "map_memory_path": mem_poly,
                 "turn_boost": controller.turn_boost,
                 "backup": controller.backup_enabled,
                 "backup_speed": controller.backup_speed,
@@ -1061,7 +1041,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--speed-shift", type=int, default=None, help="Override manual speed shift.")
     p.add_argument("--line", choices=("off", "inside", "racing"), default=None, help="Override racing line mode.")
     p.add_argument("--auto-speed", action="store_true", help="Enable vision-driven auto-speed.")
-    p.add_argument("--map-memory", action="store_true", help="Enable short-term dash map memory.")
     p.add_argument("--scan-frames", type=int, default=AUTO_SCAN_CONFIRM_FRAMES, help="Color-scan frames in auto modes.")
     p.add_argument("--show-window", action="store_true", help="Display live OpenCV window during simulation.")
     return p.parse_args(argv)
@@ -1080,7 +1059,6 @@ def main(argv: list[str] | None = None) -> int:
         speed_shift=args.speed_shift,
         line_mode=args.line,
         auto_speed=args.auto_speed,
-        map_memory=args.map_memory,
         scan_frames=args.scan_frames,
         show_window=args.show_window,
     )

@@ -30,7 +30,6 @@ from .config import (
     AUTO_SPEED_SHIFT_CEIL,
     AUTO_SPEED_SHIFT_FLOOR,
     AUTO_SPEED_SHIFT_STEP,
-    MAP_MEMORY,
     P,
     TURN_BOOST,
 )
@@ -416,15 +415,6 @@ def build_auto_speed_tuning_panel(controller, finder=None) -> TuningPanel:
             float(AUTO_SPEED_SHIFT_STEP), float(AUTO_SPEED_MAX_SHIFT), "{:+.0f}",
             lambda: float(controller.auto_speed_max),
             lambda v: controller.set_auto_speed_bounds(max_shift=int(round(v))),
-        ),
-        TuningParam(
-            "MAP_MEMORY", "Map memory (0/1)", 0, 0, 1, 1,
-            1.0 if MAP_MEMORY else 0.0, "{:.0f}",
-            lambda: 1.0 if controller.map_memory_enabled else 0.0,
-            lambda v: (
-                setattr(controller, "map_memory_enabled", bool(round(v))),
-                None if bool(round(v)) else controller.map_memory.reset(),
-            ),
         ),
         TuningParam(
             "TURN_BOOST", "Turn boost", 0, 0, 6, 1,

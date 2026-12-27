@@ -26,9 +26,8 @@ flowchart LR
         FIND["DashFinder<br/>(White / Black / Auto)"]
     end
 
-    subgraph Control ["Control & Memory Layer"]
-        MEM["LocalDashMemory<br/>(bicycle dead-reckoning)"]
-        LAP["LapController FSM<br/>(Pure Pursuit + Auto-Speed + Backup)"]
+    subgraph Control ["Control Layer"]
+        LAP["LapController FSM<br/>(Pure Pursuit + PD + Auto-Speed + Backup)"]
     end
 
     subgraph Output ["Actuation & Synchronized Recording"]
@@ -46,8 +45,6 @@ flowchart LR
     SCAN --> FIND
     PREP --> FIND
     FIND -->|"Perception (chain, target, kappa)"| LAP
-    FIND <--> MEM
-    MEM <--> LAP
     LAP --> UDP
     LAP --> VIEW
     VIEW -->|"annotated view"| REC
@@ -94,7 +91,7 @@ $$\text{to\_image}(X, Z): \qquad \Delta y = \frac{f}{\max(Z, 10^{-3})}, \qquad x
 
 ### 3.3 Dynamic Horizon Tracking & Calibration
 
-- **Online Pitch Tracking (`HORIZON_TRACKING = True`)**: Every 5 frames (or whenever `len(chain) < 3`), `BaseDashFinder.find()` evaluates $h \pm \text{HORIZON\_STEP}$ (`0.025`, clamped to `[0.48, 0.68]`) and adopts a candidate horizon if its `_chain_quality()` improves by more than `0.3`, compensating for camera pitch changes during acceleration or braking.
+- **Online Pitch Tracking (`HORIZON_TRACKING = True`)**: Every `HORIZON_PROBE_INTERVAL = 25` frames (or every 6 frames when `len(chain) < 2`), `BaseDashFinder.find()` evaluates $h \pm \text{HORIZON\_STEP}$ (`0.025`, clamped to `[0.48, 0.68]`) and adopts a candidate horizon if its `_chain_quality()` improves by more than `0.3`, compensating for camera pitch changes without inducing periodic CPU spikes.
 - **Interactive Calibration (`estimate_horizon`, hotkey `K`)**: On a straight with $\ge 4$ chained dashes, equal ground spacing $Z_i = Z_0 + i \cdot P$ implies $1 / (y_i - y_h)$ is linear in $i$. Grid-searching $y_h$ and solving linear least squares recovers both `HORIZON_FRACTION` and `NOMINAL_PERIOD`.
 
 ---
@@ -108,16 +105,16 @@ Implemented in [`perception_base.py`](../my-car-control-master/modular_driver/pe
 | Mode | Entry Module | Detector | Mechanism |
 |---|---|---|---|
 | `white` | `modular_driver.drive_white` | `WhiteDashFinder` | HSV brightness (`WHITE_SATURATION_MAX = 95`), adaptive road brightness `road_v`, plus red-curb / green-grass / mustard-sand off-road paint masks (`_paint_block`) |
-| `black` | `modular_driver.drive_black` | `BlackDashFinder` | Pixel-inverted frame (`255 - work`) with additive margins (`DARK_LO_MARGIN = 70`, `DARK_HI_MARGIN = 110`, `ROAD_V_MARGIN = 60`) for dark dashes on bright mats |
+| `black` | `modular_driver.drive_black` | `BlackDashFinder` | Pixel-inverted frame (`255 - work`) with additive margins (`DARK_LO_MARGIN = 70`, `DARK_HI_MARGIN = 110`, `ROAD_V_MARGIN = 60`) plus continuous solid-border masking (`BORDER_SOFT_MARGIN = 32.0`) to reject faint border-line breaks |
 | `auto` | `modular_driver.drive_auto` | `MatColorScanner` $\to$ `WhiteDashFinder` / `BlackDashFinder` | Scans road and dash colours in **CIE Lab** space for `AUTO_SCAN_CONFIRM_FRAMES = 10` frames (`AUTO_MIN_COLOR_SEP = 35.0`), locks polarity (`bright` vs `dark`), and hot-dispatches to `WHITE_VARIANT` or `BLACK_VARIANT` |
 
 ### 4.2 Candidate Filtering & Beam-Search Chaining
 
 1. **Adaptive Road Model**: Estimates road brightness `road_v` from the 35th percentile of lower-frame HSV `V` (EMA smoothed `0.7 / 0.3`).
-2. **Hysteresis Blob Extraction**: Extracts candidate connected components between variant-specific `(lo_thr, hi_thr)`, rejecting off-road paint touches (`_touching_paint`), invalid ground-projected areas (`DASH_AREA`, `SIZE_MIN_FRACTION = 0.20`), lengths (`DASH_LEN_MIN = 0.20` to `DASH_LEN_MAX = 0.75`), thicknesses (`DASH_THICK_MAX = 0.30`), and low contrast (`MIN_CONTRAST = 1.60`).
+2. **Hysteresis Blob Extraction**: Extracts candidate connected components between variant-specific `(lo_thr, hi_thr)`, rejecting off-road paint/border touches (`_touching_paint`), invalid ground-projected areas (`DASH_AREA`, `SIZE_MIN_FRACTION = 0.20`), lengths (`DASH_LEN_MIN = 0.20` to `DASH_LEN_MAX = 0.75`), thicknesses (`DASH_THICK_MAX = 0.30`), and low contrast (`MIN_CONTRAST = 1.60`). Bottom-clipped dashes are marked `oriented = True` only when `length >= len_min * P` and `bh >= 6` px so stubby slivers do not introduce sideways PCA axes.
 3. **Inter-Dash Gap Validation (`_gap_is_road`)**: Samples pixels between candidate dashes $a$ and $b$ (and laterally offset by `GAP_SIDE_OFFSET = 0.35 P`) to verify the space between dashes is actually road surface (`ROAD_OK_FRACTION = 0.65`) and not a continuous solid stripe or off-road background.
 4. **Beam-Search Chain Growth (`_build_chain`, `_grow`)**:
-   - Seeds from reachable, oriented dashes within `SEED_RANGE = 2.6 * P`, gated to `PREV_PATH_GATE = 1.0 * P` around the previous frame's polyline when available.
+   - Seeds from reachable, oriented dashes within `SEED_RANGE = 2.6 * P` (falling back to `SEED_RANGE_FALLBACK = 3.8 * P` if near seeds fail to form a chain of $\ge 2$), gated to `PREV_PATH_GATE = 1.0 * P` around the previous frame's polyline when available.
    - Expands up to `MAX_CHAIN = 8` dashes with beam width `CHAIN_BEAM = 3` and branching factor `CHAIN_BRANCH = 3`.
    - Enforces period spacing (`n in {1, 2}` multiples of `P = 1.8` within `LINK_TOL = 0.35`), maximum turn angle (`LINK_MAX_DEG = 60°`, total `CHAIN_TURN_MAX_DEG = 135°`), zigzag rejection (`ZIGZAG_DEG = 25°`), dash-axis alignment (`DASH_AXIS_MAX_DEG = 50°`), and rejects backwards chains (`_chain_is_backwards`).
    - Scores chains by `len(chain) - 0.7 * cost + seed_score + TURN_HINT_WEIGHT * lead * turn_hint`.
@@ -131,10 +128,10 @@ In `BaseDashFinder._pursuit(chain, cam)`:
 1. **Polyline Construction & Offset**:
    - Forms ground polyline `poly` from chained dash centroids `[(d.X, d.Z)]` (extending slightly backwards toward `0.8 * P` if the first dash is distant).
    - Computes lateral offset `offset = _hug + _free`:
-     - **Racing Line (`_update_hug`)**: Controlled by `--line {off, inside, racing}`. Detects the first corner along the chain (`_corner`) and smoothly blends outside approach (`HUG_OUTSIDE = 0.8 P`) and inside apex (`HUG_INSIDE = 1.3 P`) with asymmetric attack/release rates (`0.25 / 0.08`).
+     - **Racing Line (`_update_hug`)**: Controlled by `--line {off, inside, racing}`. Detects the first corner along the chain (`_corner`) and smoothly blends outside approach (`HUG_OUTSIDE = 0.8 P`) and inside apex (`HUG_INSIDE = 0.85 P`) with asymmetric attack/release rates (`0.25 / 0.08`).
      - **Straight-Line Float (`_free`)**: On straights (`|turn| < HUG_START_DEG = 8°`), gently relaxes small lateral offsets within `STRAIGHT_TOLERANCE = 0.9 P` (scaled by `center_adjust_pct`), preventing twitchy oscillation on straightaways.
-2. **Lookahead Circle Intersection**:
-   - Finds the intersection $(X, Z)$ of the offset polyline with the circle of radius $L_d = \text{LOOKAHEAD} = 2.0 \cdot P = 3.6\text{ ch}$ centered at the car $(0, 0)$ by solving the segment quadratic $(a + t d) \cdot (a + t d) = L_d^2$.
+2. **Dynamic Lookahead Circle Intersection**:
+   - Finds the intersection $(X, Z)$ of the offset polyline with a dynamic circle of radius $L_d \in [\text{LOOKAHEAD}, \text{LOOKAHEAD\_CORNER}] = [2.0 P, 2.75 P]$ (expanding smoothly when a corner $\ge 22^\circ$ lies within `3.2 P`) centered at the car $(0, 0)$ by solving the segment quadratic $(a + t d) \cdot (a + t d) = L_d^2$.
    - If the nearest point is already beyond `LOOKAHEAD`, targets `point_along(poly, nearest_arclength(poly) + JOIN_AHEAD)` (`JOIN_AHEAD = 1.0 P`).
 3. **Pure-Pursuit Signed Curvature Formula**:
    $$\kappa = \frac{2 X}{\max\!\left(X^2 + Z^2,\; (0.5 P)^2\right)}$$
@@ -158,12 +155,10 @@ stateDiagram-v2
     DISARMED --> TRACK : Press A (arm)
 
     TRACK --> RECOVER : <=2 sideways near dashes (Z <= 1.6P)
-    TRACK --> MEMORY : chain lost & map_memory fresh (age <= 1.2s)
     TRACK --> SEEK : chain lost & reachable dash visible
     TRACK --> COAST : no dashes (t_lost <= 0.35s)
 
     RECOVER --> TRACK : valid chain >=2 recovered
-    MEMORY --> TRACK : valid chain >=2 recovered
     SEEK --> TRACK : valid chain >=2 recovered
 
     COAST --> SEARCH : t_lost > 0.35s (or known turn side)
@@ -185,8 +180,7 @@ stateDiagram-v2
 | `NO FRAME` | Live camera stalled $> 0.50\text{ s}$ | Halves steering, immediately stops (`128`) |
 | `TRACK` | `n_chain >= 2`, valid target, passes commitment & switch guards | Dynamic-gain pure pursuit + optional `TIGHT` full lock + straight/curve or auto-speed throttle |
 | `RECOVER` | 1–2 sideways dashes (`>= 65°`) within `1.6 P` and no straight continuation | Full lock (`RECOVER_LOCK_FRACTION = 1.0`) in turn direction at creep throttle |
-| `MEMORY` | Vision lost, `map_memory_enabled`, remembered dashes fresher than `1.2 s` | Pure pursuit along motion-propagated `GhostPursuit` polyline at creep throttle |
-| `SEEK` | Vision lost, at least one reachable dash visible (corridor-filtered if memory active) | Pure pursuit or full lock toward nearest valid dash at creep throttle |
+| `SEEK` | Vision lost, at least one reachable dash visible | Smooth pursuit toward nearest valid dash; full lock only when committed and target is outside `SEEK_AHEAD_BAND = 0.35 P` |
 | `COAST` | No dashes, `lost_for <= 0.35 s` and no active turn side | Holds filtered steering at creep throttle |
 | `SEARCH` | Line lost beyond `COAST_SECONDS` or active `_last_target_side` | Full lock toward `_last_target_side` at creep throttle |
 | `BACKUP` | In `SEARCH` for `>= 0.5 s` (cooldown `1.5 s`, max `3` repeats) | Timed 3-point turn: `stop (0.30s)` $\to$ `reverse (0.40s, opposite lock)` $\to$ `settle (0.20s, forward lock)` |
@@ -194,35 +188,23 @@ stateDiagram-v2
 
 ### 6.2 Dynamic Steering & Turn Commitment
 
-- **Bend-Adaptive Gain**: Computes normalized bend intensity $b = \text{clip}\!\left(\max\left(\frac{|\theta_{\text{ahead}}|}{60^\circ}, \frac{|\kappa|}{0.30}\right), 0, 1\right)$, filtered asymmetrically (`BEND_RISE = 0.50`, `BEND_FALL = 0.15`), interpolating gain factor between `GAIN_STRAIGHT_FACTOR = 0.40` and `GAIN_TURN_FACTOR = 1.40`:
-  $$u_{\text{des}} = G \cdot f_{\text{gain}}(b) \cdot \kappa$$
-  When $b \ge 0.85$ and $|\kappa| \ge 0.22$ in the same direction (`TIGHT`), steering snaps to full lock (`±STEER_LOCK_TICKS = ±96`, or `STEER_OVERRIDE_TICKS = 1000` clamped to `0..255`).
+- **Bend-Adaptive Gain & PD Damping**: Computes normalized bend intensity $b = \text{clip}\!\left(\max\left(\frac{|\theta_{\text{ahead}}|}{60^\circ}, \frac{|\kappa|}{0.30}\right), 0, 1\right)$, filtered asymmetrically (`BEND_RISE = 0.50`, `BEND_FALL = 0.15`), interpolating gain factor between `GAIN_STRAIGHT_FACTOR = 0.55` and `GAIN_TURN_FACTOR = 1.40`, plus filtered curvature-rate damping (`STEER_DAMP_GAIN = 0.08`, `STEER_DAMP_ALPHA = 0.30`, clamped to `±2.5 /s`):
+  $$u_{\text{des}} = G \cdot f_{\text{gain}}(b) \cdot (\kappa_{\text{eff}} + \text{clip}(k_d \cdot \dot{\kappa}, -0.22, 0.22))$$
+  When approaching a sharp bend (`|turn_ahead| >= 45°`) whose near entry leg curves the opposite way, wrong-way curvature is attenuated by up to `TURN_CONTRA_DAMP = 0.85`. On straights (`n_chain >= 3`, `|turn_ahead| < 18°`), full-lock `TIGHT` snapping is suppressed unless $|\kappa| \ge 0.62$.
 - **Smoothing & Slew Rate**: First-order filter (`STEER_SMOOTHING = 0.75`) followed by per-frame slew clamp (`STEER_SLEW_PER_FRAME = 60` ticks/frame), plus optional high-gain `TURN_TRIM_TICKS = 16` and manual alignment center `CENTER = 112`.
-- **Turn Memory & Commitment**: Tracks an EMA `_turn_memory` (`TURN_MEMORY_RATE = 0.15`). If dashes vanish for `COMMIT_AFTER_SECONDS = 0.20 s` while $|\text{\_turn\_memory}| \ge 0.35$, `_commit_dir` locks the turn direction (preventing accidental U-turns onto an adjacent lane) until `COMMIT_RELEASE_FRAMES = 3` aligned frames or a strong nearby straight chain (`n_chain >= 4`, `Z <= 2.2 P`, `|turn_ahead| < 35°`) clears it.
+- **Turn Memory & Commitment**: Tracks an EMA `_turn_memory` (`TURN_MEMORY_RATE = 0.15`, accelerating to `TURN_MEMORY_STRAIGHT_RATE = 0.45` on clean straights and clearing `_last_target_side` after `3` clean straight frames). If dashes vanish for `COMMIT_AFTER_SECONDS = 0.20 s` while $|\text{\_turn\_memory}| \ge 0.35$, `_commit_dir` locks the turn direction until `COMMIT_RELEASE_FRAMES = 3` aligned frames or a strong nearby straight chain (`n_chain >= 4`, `Z <= 2.2 P`, `|turn_ahead| < 35°`) clears it.
 
 ---
 
-## 7. Automatic Speed & Local Rolling Dash Memory
+## 7. Vision-Driven Automatic Speed (`--auto-speed`, key `U`)
 
-### 7.1 Vision-Driven Automatic Speed (`--auto-speed`, key `U`)
-
-When enabled, `LapController._auto_speed_score(perc)` computes a dimensionless confidence score $s \in [0, 1]$:
+When enabled, `LapController._auto_speed_score(perc)` computes a dimensionless confidence score $s \in [0, 1]$ (and `auto_speed = True` automatically keeps `steady_speed = True`):
 
 $$s_{\text{straight}} = \min\!\left(s_{\kappa},\; s_{\text{turn}},\; s_{\text{steer}}\right), \qquad s_{\text{runway}} = \min\!\left(s_{\text{reach}},\; s_{\text{chain}}\right), \qquad s = s_{\text{straight}} \cdot s_{\text{runway}}$$
 
 - **Straightness**: Linearly maps $|\kappa| \in [0.06, 0.26]$, $|\theta_{\text{ahead}}| \in [6^\circ, 30^\circ]$, and steering deflection fraction $\in [0.15, 0.80]$ to $[0, 1]$.
 - **Sightline Runway**: Linearly maps farthest chained dash $Z_{\max} \in [2.0 P, 3.8 P]$ and chain length $n \in [2, 4.5]$ to $[0, 1]$ (capped at `0.5` if `contrast < 1.9`, and `0.0` if `path_blocked` or `tight`).
-- **Asymmetric Filtering**: Ramps speed up slowly (`AUTO_SPEED_RISE = 0.15`) on open straights and brakes rapidly (`AUTO_SPEED_FALL = 0.60`) approaching corners or path ends, interpolating throttle between `[THROTTLE_STRAIGHT + auto_speed_min, THROTTLE_STRAIGHT + auto_speed_max]` (default shift bounds `-4..+10`, i.e., throttle `140..154`, plus `TURN_BOOST` clipped to `max_thr`).
-
-### 7.2 Local Rolling Dash Memory (`--map-memory`, key `L`)
-
-Implemented in [`my-car-control-master/modular_driver/map_memory.py`](../my-car-control-master/modular_driver/map_memory.py) (`LocalDashMemory`):
-
-- **Open-Loop Body-Frame Propagation (`predict`)**: Every frame, transforms up to `MAP_MEMORY_MAX_POINTS = 40` stored dash points `(X, Z)` using bicycle-model motion from the previous `(throttle, steer_norm, dt)` (`MAP_MEMORY_SPEED_PER_TICK = 0.34 ch/s/tick`, `MAP_MEMORY_YAW_RATE = 2.0 rad/s`), expiring points older than `MAP_MEMORY_TTL = 2.5 s`.
-- **Online Motion Self-Calibration (`_calibrate_motion`)**: On straight `TRACK` segments (`|steer_norm| <= 0.25`, `n_chain >= 3`), measures actual dash forward progression $\Delta Z / \Delta t$ and gently adapts `speed_per_tick` (EMA `0.92 / 0.08`).
-- **Two Safety Benefits**:
-  1. **Blind-Turn Bridging (`MEMORY` state)**: Builds a `GhostPursuit` polyline from remembered points fresher than `MAP_MEMORY_ASSIST_TTL = 1.2 s` when live dashes momentarily roll below the camera frame.
-  2. **Stray-Dash Filtering**: Rejects `SEEK` candidates farther than `MAP_MEMORY_CORRIDOR = 1.4 P` from the remembered road corridor.
+- **Asymmetric Filtering**: Ramps speed up crisply (`AUTO_SPEED_RISE = 0.25`) on open straights and brakes rapidly (`AUTO_SPEED_FALL = 0.60`) approaching corners or path ends, interpolating throttle between `[THROTTLE_STRAIGHT + auto_speed_min, THROTTLE_STRAIGHT + auto_speed_max]` (default shift bounds `+6..+8`, i.e., throttle `150..152`, plus `TURN_BOOST = 6` clipped to `max_thr`).
 
 ---
 

@@ -31,7 +31,6 @@ from .config import (
     GAIN_MAX,
     LINE_MODE,
     LINE_MODES,
-    MAP_MEMORY,
     RTSP_URL,
     STEADY_SPEED,
     STEER_GAIN,
@@ -138,7 +137,6 @@ class DriverVariant:
     default_auto_speed: bool | None = None
     default_auto_speed_min: int | None = None
     default_auto_speed_max: int | None = None
-    default_map_memory: bool | None = None
     default_flex_dashes: bool | None = None
     extra_top_view: float = 0.0
     live_tuning: bool = False
@@ -191,7 +189,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
     default_auto_speed = variant.default_auto_speed if variant.default_auto_speed is not None else AUTO_SPEED
     default_auto_min = variant.default_auto_speed_min if variant.default_auto_speed_min is not None else AUTO_SPEED_MIN_SHIFT
     default_auto_max = variant.default_auto_speed_max if variant.default_auto_speed_max is not None else AUTO_SPEED_MAX_SHIFT
-    default_map_memory = variant.default_map_memory if variant.default_map_memory is not None else MAP_MEMORY
     default_backup = variant.default_backup_enabled if variant.default_backup_enabled is not None else BACKUP_ENABLED
     default_flex = variant.default_flex_dashes if variant.default_flex_dashes is not None else False
 
@@ -221,7 +218,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
         default_auto_min if auto_min_arg is None else auto_min_arg,
         default_auto_max if auto_max_arg is None else auto_max_arg,
     )
-    controller.map_memory_enabled = bool(getattr(args, "map_memory", False)) or default_map_memory
     if args.turn_boost is not None:
         controller.turn_boost = max(0.0, args.turn_boost)
     elif variant.default_turn_boost is not None:
@@ -416,9 +412,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                             default_auto_min if auto_min_arg is None else auto_min_arg,
                             default_auto_max if auto_max_arg is None else auto_max_arg,
                         )
-                        controller.map_memory_enabled = bool(getattr(args, "map_memory", False)) or default_map_memory
-                        if not controller.map_memory_enabled:
-                            controller.map_memory.reset()
                         controller.backup_enabled = default_backup and not args.no_backup
                         controller.backup_speed = (
                             variant.default_backup_speed
@@ -483,11 +476,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     "ON" if controller.auto_speed else "OFF",
                     f"(range {controller.auto_speed_min:+d}..{controller.auto_speed_max:+d}, throttle {lo_t}..{hi_t})",
                 )
-            elif key in (ord("l"), ord("L")):
-                controller.map_memory_enabled = not controller.map_memory_enabled
-                if not controller.map_memory_enabled:
-                    controller.map_memory.reset()
-                print("Local dash map memory:", "ON" if controller.map_memory_enabled else "OFF")
             elif key == ord("1"):
                 controller.set_auto_speed_bounds(min_shift=controller.auto_speed_min - AUTO_SPEED_SHIFT_STEP)
                 lo_t, hi_t = controller.auto_speed_throttle_bounds()
@@ -626,10 +614,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                             controller.set_auto_speed_bounds(min_shift=int(dispatched.default_auto_speed_min))
                         if auto_max_arg is None and dispatched.default_auto_speed_max is not None:
                             controller.set_auto_speed_bounds(max_shift=int(dispatched.default_auto_speed_max))
-                        if not getattr(args, "map_memory", False) and dispatched.default_map_memory is not None:
-                            controller.map_memory_enabled = bool(dispatched.default_map_memory)
-                            if not controller.map_memory_enabled:
-                                controller.map_memory.reset()
                         if dispatched.extra_top_view and not variant.extra_top_view:
                             extra_top_ref[0] = float(dispatched.extra_top_view)
                         minimap.show_paint_feedback = dispatched.show_paint_feedback
@@ -699,11 +683,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                     f"{perc.proc_ms:.1f}", f"{perc.hug_offset:.3f}",
                 ])
 
-            mem_pts, mem_poly = (
-                controller.map_memory.snapshot()
-                if controller.map_memory_enabled
-                else ([], np.zeros((0, 2), dtype=np.float64))
-            )
             info = {
                 "gain": controller.gain,
                 "turn_trim": controller.turn_trim,
@@ -713,10 +692,6 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 "auto_speed_min": controller.auto_speed_min,
                 "auto_speed_max": controller.auto_speed_max,
                 "auto_speed_level": controller.auto_speed_level,
-                "map_memory": controller.map_memory_enabled,
-                "map_memory_count": controller.map_memory.count,
-                "map_memory_points": mem_pts,
-                "map_memory_path": mem_poly,
                 "turn_boost": controller.turn_boost,
                 "backup": controller.backup_enabled,
                 "backup_speed": controller.backup_speed,
@@ -924,8 +899,6 @@ def parse_args(description: str = "Follow the toy-mat centre dashes.") -> argpar
                    help=f"minimum speed shift in automatic speed mode (default {AUTO_SPEED_MIN_SHIFT}; keys 1/2 adjust)")
     p.add_argument("--auto-speed-max", type=int, default=None, metavar="N",
                    help=f"maximum speed shift in automatic speed mode (default {AUTO_SPEED_MAX_SHIFT}; keys 3/4 adjust)")
-    p.add_argument("--map-memory", action="store_true",
-                   help="remember recent dash positions to bridge blind turns and filter stray dashes (L toggles)")
     p.add_argument("--turn-boost", type=float, default=None, metavar="N",
                    help=f"extra throttle steps at full lock (default {TURN_BOOST}; 0 = off)")
     p.add_argument("--line", choices=LINE_MODES, default=None,

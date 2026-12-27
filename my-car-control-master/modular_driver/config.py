@@ -172,18 +172,6 @@ COMMAND_STALE_SECONDS = 0.35
 HEARTBEAT_SECONDS = 0.05
 
 # =============================================================================
-# Local rolling dash memory (short-term body-frame map)
-# =============================================================================
-MAP_MEMORY = False                                      # toggle with 'L' or --map-memory
-MAP_MEMORY_TTL = 2.5                                    # seconds before remembered dashes expire
-MAP_MEMORY_ASSIST_TTL = 1.2                             # max age (s) for blind-turn ghost steering
-MAP_MEMORY_MERGE_DIST = 0.45 * P                        # snap/merge live dash into nearby memory point
-MAP_MEMORY_CORRIDOR = 1.4 * P                           # corridor width for filtering SEEK dashes
-MAP_MEMORY_MAX_POINTS = 40                              # cap stored local dash points
-MAP_MEMORY_SPEED_PER_TICK = 0.34                        # initial camera-heights/s per throttle tick above stop
-MAP_MEMORY_YAW_RATE = 2.0                               # initial rad/s at full steering lock
-
-# =============================================================================
 # Camera stream & frame preparation
 # =============================================================================
 STREAM_DECODE_THREADS = 1
@@ -422,14 +410,6 @@ __all__ = [
     "FRAME_STALL_SECONDS",
     "COMMAND_STALE_SECONDS",
     "HEARTBEAT_SECONDS",
-    "MAP_MEMORY",
-    "MAP_MEMORY_TTL",
-    "MAP_MEMORY_ASSIST_TTL",
-    "MAP_MEMORY_MERGE_DIST",
-    "MAP_MEMORY_CORRIDOR",
-    "MAP_MEMORY_MAX_POINTS",
-    "MAP_MEMORY_SPEED_PER_TICK",
-    "MAP_MEMORY_YAW_RATE",
     "STREAM_DECODE_THREADS",
     "STREAM_OPTIONS",
     "WORK_WIDTH",

@@ -21,7 +21,7 @@ The intended audience includes project developers, QA/verification engineers, an
 ### 1.2 Scope
 The software system transforms a low-cost, off-the-shelf WiFi-controlled RC mini-car (equipped with a roof-mounted monocular FPV camera streaming RTSP video and accepting 16-byte UDP drive packets) into an autonomous road-following vehicle. The system encompasses:
 
-1. **Classical Vision & Control Stack (`modular_driver/`)**: Real-time flat-ground pinhole projection, centre-dash segmentation and beam-search chaining, CIE Lab auto-color calibration, pure-pursuit steering with dynamic gain and racing-line offsets, vision-driven automatic speed control, local rolling 2D dash memory, and three-point backup recovery.
+1. **Classical Vision & Control Stack (`modular_driver/`)**: Real-time flat-ground pinhole projection, centre-dash segmentation and beam-search chaining, CIE Lab auto-color calibration, solid black border masking, dynamic corner lookahead, pure-pursuit steering with PD curvature-rate damping and racing-line offsets, vision-driven automatic speed control, and three-point backup recovery.
 2. **Simulation Environments**:
    - A **Unity 6 URP 3D Hybrid Simulation** (`the simulation/mini race car project sim/`, plus prebuilt Windows executable under `the simulation/the simulation build/`) exposing an HTTP MJPEG FPV stream (`127.0.0.1:23459`) and a 16-byte UDP receiver (`127.0.0.1:23458`) identical to the physical car's wire protocol, alongside an optional Native C# driver mode.
    - A **Headless Python FPV Play-Mat Simulator** ([`my-car-control-master/tools/sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py)) rendering deterministic `640×360` @ `25.0 fps` perspective FPV frames with closed-loop Ackermann kinematics for automated testing, benchmarking, and standardized race recording.
@@ -74,7 +74,7 @@ flowchart LR
 
     subgraph Core ["Unified Python Control Loop"]
         PREP["prepare_frame + GroundCamera"]
-        PERC["DashFinder (White/Black/Auto)<br/>+ LocalDashMemory"]
+        PERC["DashFinder (White/Black/Auto)"]
         CTRL["LapController FSM<br/>(Pure Pursuit + Auto-Speed + Backup)"]
         REC["Triplet Recorder (--record-dir)<br/>original.mp4 + overlay.mp4 + commands.csv"]
         UI["Unified Cockpit UI (display.py)<br/>Video + Minimap + Telemetry + Footer"]
@@ -103,7 +103,7 @@ flowchart LR
 | Mode | Entry Point | Description |
 | :--- | :--- | :--- |
 | **`white`** | [`modular_driver/drive_white.py`](../my-car-control-master/modular_driver/drive_white.py) | Coloured toy-mat driver (`WhiteDashFinder`, `WHITE_VARIANT`). Detects white centre dashes while masking red curbs, green grass, and mustard sand. Defaults: `gain = 0.21 * 600 = 126.0`, `turn_boost = 6.0`, `speed_shift = 6`, `steady_speed = True`, `line_mode = "off"`. |
-| **`black`** | [`modular_driver/drive_black.py`](../my-car-control-master/modular_driver/drive_black.py) | White-mat driver (`BlackDashFinder`, `BLACK_VARIANT`). Inverts each frame (`cv2.bitwise_not`) and applies additive dark margins (`DARK_LO_MARGIN=70`, `DARK_HI_MARGIN=110`) to detect black centre dashes without hue filtering. |
+| **`black`** | [`modular_driver/drive_black.py`](../my-car-control-master/modular_driver/drive_black.py) | White-mat driver (`BlackDashFinder`, `BLACK_VARIANT`). Inverts each frame (`cv2.bitwise_not`), applies additive dark margins (`DARK_LO_MARGIN=70`, `DARK_HI_MARGIN=110`), and masks continuous solid black lane borders (`BORDER_SOFT_MARGIN=32.0`). Defaults: `gain = 126.0`, `turn_boost = 6.0`, `speed_shift = 6`, `line_mode = "inside"`, `steady_speed = True`, `auto_speed = True [6..8]`. |
 | **`auto`** | [`modular_driver/drive_auto.py`](../my-car-control-master/modular_driver/drive_auto.py) | Pre-drive CIE Lab colour scanner (`MatColorScanner`, `AUTO_VARIANT`). Scans the path ahead to classify bright vs. dark neutral dashes, locks after 10/15 confirmation votes, and dispatches `WHITE_VARIANT` or `BLACK_VARIANT` logic automatically before waiting for operator arming (`A`). |
 | **`manual`** | [`modular_driver/beginner_car_control.py`](../my-car-control-master/modular_driver/beginner_car_control.py) | Direct keyboard teleoperation over WiFi RTSP + 20 Hz UDP heartbeat (`W/S/A/D/C/Space/X/P/Q`). Used for hardware bring-up, alignment verification, and manual data collection. |
 | **`sim` (Unity Hybrid & Native)** | [`my-car-control-master/tools/run_unity_sim.py`](../my-car-control-master/tools/run_unity_sim.py) & [`Assets/RCCar/Scripts/`](../the%20simulation/mini%20race%20car%20project%20sim/Assets/RCCar/Scripts/) | Runs unmodified `modular_driver` (`white`, `black`, `auto`, `manual`) against Unity 6 via loopback HTTP MJPEG (`:23459`) + UDP (`:23458`), or toggles (`M`) to Unity's built-in `NativeCSharp` GPU-readback autonomous driver. |
@@ -193,10 +193,10 @@ Legacy flags `--out <mp4>` (annotated video only), `--log <csv>` (default `logs/
 
 #### 3.4.1 Unified Cockpit UI ([`modular_driver/display.py`](../my-car-control-master/modular_driver/display.py))
 The OpenCV window renders a dark-themed (`BG_VOID=(6,6,7)`) vertical stack:
-1. **Header (`44 px`)**: Colour-coded state indicator dot & label (`Track`, `Coast`, `Seek`, `Memory`, `Recover`, `Search`, `Backup`, `Lost`, `No frame`, `Disarmed`, `Scanning`), detail text, lap stopwatch pill (`MM:SS.dd`), split mark pill (`#N MM:SS.dd`), auto-color Lab swatch badge or scan progress bar, and processing latency (`ms`) + FPS.
+1. **Header (`44 px`)**: Colour-coded state indicator dot & label (`Track`, `Coast`, `Seek`, `Recover`, `Search`, `Backup`, `Lost`, `No frame`, `Disarmed`, `Scanning`), detail text, lap stopwatch pill (`MM:SS.dd`), split mark pill (`#N MM:SS.dd`), auto-color Lab swatch badge or scan progress bar, and processing latency (`ms`) + FPS.
 2. **Video Viewport**: Scaled camera frame with optional ground grid (`G`), binary mask (`M`), paint masks (red curb / green grass / sand), detected dash circles (green=chained, cyan=reachable, grey=unreachable), yellow pursuit polyline, and red target crosshair.
-3. **Embedded 2D Bird's-Eye Minimap (`260 px` default)**: Real-time top-down ground-plane visualization of dashes, chain, pursuit arc, memory points, and post-run summary window.
-4. **Telemetry & Steering Strip (`44 px`)**: Tabular readouts (`Throttle`, `Gain`, `Boost`, `Speed`, `AutoSpd`, `MapMem`, `Line`, `Backup`, `Steady`, `Center`, `Override`) and right-anchored steering deflection gauge (`Steer` byte, offset from `CENTER`, lock `%`).
+3. **Embedded 2D Bird's-Eye Minimap (`260 px` default)**: Real-time top-down ground-plane visualization of dashes, chain, pursuit arc, and post-run summary window.
+4. **Telemetry & Steering Strip (`44 px`)**: Tabular readouts (`Throttle`, `Gain`, `Boost`, `Speed`, `AutoSpd`, `Line`, `Backup`, `Steady`, `Center`, `Override`) and right-anchored steering deflection gauge (`Steer` byte, offset from `CENTER`, lock `%`).
 5. **Keycap Footer (`56 px`)**: Two-row keycap legend plus optional right-side interactive tuning drawer (`E`, `tuning_panel.py`).
 
 #### 3.4.2 Keybindings — Autonomous Modular Drivers (`runner.py`)
@@ -206,13 +206,13 @@ The OpenCV window renders a dark-themed (`BG_VOID=(6,6,7)`) vertical stack:
 | **`A`** | Arm controller and start/resume lap stopwatch (requires colour lock in auto modes) | **`U`** | Toggle vision-driven Automatic Speed ON/OFF |
 | **`X`** | Disarm & stop car; 1st press stops stopwatch, 2nd press resets stopwatch to `00:00.00` | **`1` / `2`** | Decrease / increase Auto Speed minimum shift (`step = 2`, floor `-10`) |
 | **`Space`** | Emergency disarm & stop car; pauses stopwatch | **`3` / `4`** | Decrease / increase Auto Speed maximum shift (`step = 2`, ceiling `+30`) |
-| **`C`** | Record lap split/mark timestamp next to stopwatch | **`L`** | Toggle Local Rolling 2D Dash Memory ON/OFF |
-| **`D`** | Re-scan road & dash colours (auto modes only; requires disarmed) | **`T`** | Cycle Turn Boost levels (`0 -> 2 -> 4 -> 6`) |
-| **`+` / `=` / `-`** | Adjust manual `speed_shift` by `±2` (clamped `[-4..+30]`) | **`O`** | Toggle Steering Override (`STEER_OVERRIDE_TICKS = 1000` vs. `96`) |
-| **`[` / `]` / `N`** | Scale steering gain by `÷1.1` / `×1.1` (`[20..600]`); `N` resets to variant default | **`V` / `H`** | Cycle racing line mode (`off -> inside -> racing`) |
-| **`9` / `0`** | Decrease / increase reverse backup speed level (`1x / 2x / 3x`) | **`E` / `Z`** | Toggle live tuning drawer (`E`); toggle fullscreen (`Z`) |
-| **`B`** | Toggle three-point backup recovery ON/OFF | **`G` / `K` / `M`** | Toggle ground calibration grid (`G`); calibrate horizon from ≥4 dashes (`K`); toggle binary mask (`M`) |
-| **`S`** | Toggle steady speed in turns ON/OFF | **`P` / `R` / `Q`/`Esc`** | Save PNG snapshot to `assets/` (`P`); toggle live MP4 recording (`R`); quit safely (`Q`/`Esc`) |
+| **`C`** | Record lap split/mark timestamp next to stopwatch | **`T`** | Cycle Turn Boost levels (`0 -> 2 -> 4 -> 6`) |
+| **`D`** | Re-scan road & dash colours (auto modes only; requires disarmed) | **`O`** | Toggle Steering Override (`STEER_OVERRIDE_TICKS = 1000` vs. `96`) |
+| **`+` / `=` / `-`** | Adjust manual `speed_shift` by `±2` (clamped `[-4..+30]`) | **`V` / `H`** | Cycle racing line mode (`off -> inside -> racing`) |
+| **`[` / `]` / `N`** | Scale steering gain by `÷1.1` / `×1.1` (`[20..600]`); `N` resets to variant default | **`E` / `Z`** | Toggle live tuning drawer (`E`); toggle fullscreen (`Z`) |
+| **`9` / `0`** | Decrease / increase reverse backup speed level (`1x / 2x / 3x`) | **`G` / `K` / `M`** | Toggle ground calibration grid (`G`); calibrate horizon from ≥4 dashes (`K`); toggle binary mask (`M`) |
+| **`B`** | Toggle three-point backup recovery ON/OFF | **`P` / `R` / `Q`/`Esc`** | Save PNG snapshot to `assets/` (`P`); toggle live MP4 recording (`R`); quit safely (`Q`/`Esc`) |
+| **`S`** | Toggle steady speed in turns ON/OFF (locked ON while auto-speed is active) | | |
 
 #### 3.4.3 Keybindings — Manual Mode (`beginner_car_control.py`) and Unity Simulator (`RCCarNativeDriver.cs`)
 - **Manual Mode**: `W` (forward `0x8A`), `S` (backward `0x76`), `A`/`D` (steer `±4` within `[64..192]`), `C` (calibrated centre `112`), `Space` (stop throttle), `X` (stop + centre), `P` (save screenshot to `assets/`), `Q`/`Esc` (stop & quit).
@@ -249,7 +249,7 @@ The system SHALL project pixel coordinates `(x, y)` to flat-ground coordinates `
 
 ### FR-05: Beam-Search Dash Chaining & Backwards-Chain Rejection
 `BaseDashFinder._build_chain()` ([`perception_base.py`](../my-car-control-master/modular_driver/perception_base.py)) SHALL link candidate dashes into an ordered path:
-- Select up to 6 top-scoring oriented, reachable seeds within `SEED_RANGE = 2.6 * P` (gated by `PREV_PATH_GATE = 1.0 * P + 0.25*P*age` when a recent `prev_path` exists).
+- Select up to 6 top-scoring oriented, reachable seeds within `SEED_RANGE = 2.6 * P` (falling back to `SEED_RANGE_FALLBACK = 3.8 * P` if near seeds fail to form a chain of `>= 2`), gated by `PREV_PATH_GATE = 1.0 * P + 0.25*P*age` when a recent `prev_path` exists.
 - Perform beam search (`MAX_CHAIN = 8`, `CHAIN_BEAM = 3`, `CHAIN_BRANCH = 3`) validating inter-dash spacing (`1–2` multiples of adaptive `period` within `LINK_TOL = 0.35` / `FIRST_LINK_TOL = 0.45`, or `[0.35*P, 2.80*P]` in `FLEX_DASHES` mode), turn angle (`<= LINK_MAX_DEG = 60°` per step, cumulative `<= 135°`, no zigzag `> 25°`), dash-axis alignment (`<= 50°`), and road gap verification (`_gap_is_road()`).
 - Reject chains running backwards toward the car or opposing `prev_path` (`_chain_is_backwards()`).
 
@@ -264,32 +264,27 @@ In `auto` mode, `MatColorScanner` and `AdaptiveDashFinder` ([`perception_auto.py
 ### FR-07: Pure-Pursuit Path Construction, Racing Line, & Curvature Computation
 `BaseDashFinder._pursuit()` ([`perception_base.py`](../my-car-control-master/modular_driver/perception_base.py)) SHALL compute the target point and signed curvature from the selected dash chain:
 - Extrapolate single-dash chains by `1.0 * P` along `(ux, uz)` and back-project chains starting beyond `0.9 * P`.
-- Apply optional racing-line lateral offset (`_update_hug()` supporting `LINE_MODES = ("off", "inside", "racing")` with `HUG_OUTSIDE = 0.8*P`, `HUG_INSIDE = 1.3*P`, `TURN_IN_DIST = 2.5*P`) and straight-line lateral float (`_free`, scaled by `center_adjust_pct`) via `offset_polyline()`.
-- Intersect the offset polyline with the lookahead circle `LOOKAHEAD = 2.0 * P` (or `nearest_arclength + JOIN_AHEAD` if the polyline starts beyond `LOOKAHEAD`) to obtain `(tx, tz)`.
+- Apply optional racing-line lateral offset (`_update_hug()` supporting `LINE_MODES = ("off", "inside", "racing")` with `HUG_OUTSIDE = 0.8*P`, `HUG_INSIDE = 0.85*P`, `TURN_IN_DIST = 2.5*P`) and straight-line lateral float (`_free`, scaled by `center_adjust_pct`) via `offset_polyline()`.
+- Intersect the offset polyline with a dynamic lookahead circle in `[LOOKAHEAD = 2.0*P, LOOKAHEAD_CORNER = 2.75*P]` (expanding smoothly for corners `>= 22°` within `3.2*P`), or `nearest_arclength + JOIN_AHEAD` if the polyline starts beyond lookahead, to obtain `(tx, tz)`.
 - Compute signed pure-pursuit curvature: $\kappa = \frac{2 \cdot t_x}{\max(t_x^2 + t_z^2, (0.5 P)^2)}$, and verify whether the circular pursuit arc crosses `_paint_block` (`_arc_blocked()`).
 
 ### FR-08: Dynamic-Gain Steering, Smoothing, Slew Limiting, & Turn Boost
 `LapController._track()` ([`controller.py`](../my-car-control-master/modular_driver/controller.py)) SHALL convert `(curvature, turn_ahead)` into steering and throttle bytes:
-- Compute bend intensity `bend ∈ [0, 1]` from `|turn_ahead| / 60°` and `|curvature| / 0.30` with asymmetric filtering (`BEND_RISE = 0.50`, `BEND_FALL = 0.15`), interpolating `gain_factor` between `GAIN_STRAIGHT_FACTOR = 0.40` and `GAIN_TURN_FACTOR = 1.40`.
-- Command full lock when `tight` (`bend >= 0.85`, `|curvature| >= 0.22`, and `turn_ahead` agrees with `curvature` or `< 10°`).
-- Apply exponential smoothing (`STEER_SMOOTHING = 0.75`), per-frame slew limiting (`STEER_SLEW_PER_FRAME = 60` ticks), optional high-gain `TURN_TRIM_TICKS = 16`, and proportional `TURN_BOOST` (`0/2/4/6` extra throttle ticks at full lock).
+- Compute bend intensity `bend ∈ [0, 1]` from `|turn_ahead| / 60°` and `|curvature| / 0.30` with asymmetric filtering (`BEND_RISE = 0.50`, `BEND_FALL = 0.15`), interpolating `gain_factor` between `GAIN_STRAIGHT_FACTOR = 0.55` and `GAIN_TURN_FACTOR = 1.40`, with filtered curvature-rate PD damping (`STEER_DAMP_GAIN = 0.08`, `STEER_DAMP_ALPHA = 0.30`, clamped `±2.5 /s`).
+- Attenuate contradictory wrong-way entry curvature before sharp bends (`TURN_CONTRA_START_DEG = 45°`, `TURN_CONTRA_DAMP = 0.85`).
+- Command full lock when `tight` (`bend >= 0.85`, `|curvature| >= 0.22`, and `turn_ahead` agrees with `curvature` or `< 10°`); suppress straight-road `tight` snaps when `n_chain >= 3` and `|turn_ahead| < 18°` unless `|curvature| >= 0.62`.
+- Apply exponential smoothing (`STEER_SMOOTHING = 0.75`), per-frame slew limiting (`STEER_SLEW_PER_FRAME = 60` ticks), optional high-gain `TURN_TRIM_TICKS = 16`, and proportional `TURN_BOOST = 6` (`0/2/4/6` extra throttle ticks at full lock).
 - Clamp final steering byte to `[CENTER - left_range, CENTER + right_range]` within `[0..255]`.
 
 ### FR-09: Vision-Driven Automatic Speed Control
-When `auto_speed` is enabled (`--auto-speed` or key `U`), `LapController._auto_speed_score()` ([`controller.py`](../my-car-control-master/modular_driver/controller.py)) SHALL continuously modulate throttle between user-bounded `[auto_speed_min, auto_speed_max]` shifts (defaults `-4..+10`, floor `-10`, ceiling `+30`):
+When `auto_speed` is enabled (`--auto-speed` or key `U`, automatically locking `steady_speed = True`), `LapController._auto_speed_score()` ([`controller.py`](../my-car-control-master/modular_driver/controller.py)) SHALL continuously modulate throttle between user-bounded `[auto_speed_min, auto_speed_max]` shifts (defaults `6..8`, floor `-10`, ceiling `+30`):
 - Compute `straight_score = min(curv_score, turn_score, steer_score)` and `runway_score = min(reach_score, chain_score)` from `far_z ∈ [2.0*P, 3.8*P]` and `n_chain`, capping at `0.5` if `contrast < 1.9` and forcing `0.0` if `path_blocked` or `tight`.
-- Filter `auto_speed_level` with slow ramp-up (`AUTO_SPEED_RISE = 0.15`) and rapid slowdown (`AUTO_SPEED_FALL = 0.60`), mapping linearly between `min_thr` and `max_thr`.
+- Filter `auto_speed_level` with crisp ramp-up (`AUTO_SPEED_RISE = 0.25`) and rapid slowdown (`AUTO_SPEED_FALL = 0.60`), mapping linearly between `min_thr` and `max_thr`.
 
 ### FR-10: Lost-Line Recovery FSM & Turn Commitment
 `LapController._decide()` ([`controller.py`](../my-car-control-master/modular_driver/controller.py)) SHALL manage tracking loss through a deterministic state hierarchy:
-- **States**: `DISARMED`, `NO FRAME` (camera stall `> 0.50 s`), `TRACK`, `RECOVER` (1–2 sideways dashes `>= 65°` within `RECOVER_RANGE = 1.6*P` -> full lock), `MEMORY` (fresh ghost pursuit when map memory enabled), `SEEK` (single reachable dash), `COAST` (`<= 0.35 s` line loss), `SEARCH` (full lock in last known turn direction), `BACKUP`, and `LOST`.
-- **Turn Commitment**: After `COMMIT_AFTER_SECONDS = 0.20 s` of line loss with `|turn_memory| >= 0.35`, commit to the turn direction for up to `COMMIT_MAX_SECONDS = 8.0 s` to reject opposite-lane false chains, releasing after `3` confirming frames or immediately upon detecting a strong nearby road (`>= 4` dashes, `Z <= 2.2*P`, `|turn_ahead| < 35°`).
-
-### FR-11: Local Rolling 2D Dash Memory
-When enabled (`--map-memory` or key `L`), `LocalDashMemory` ([`map_memory.py`](../my-car-control-master/modular_driver/map_memory.py)) SHALL maintain a short-term body-frame map of up to `40` recently observed dashes without wheel encoders or an IMU:
-- Propagate stored `(X, Z, ux, uz)` points each frame using commanded `(throttle, steer_norm, dt)` bicycle-model prediction (`MAP_MEMORY_SPEED_PER_TICK = 0.34`, `MAP_MEMORY_YAW_RATE = 2.0 rad/s`), expiring points older than `MAP_MEMORY_TTL = 2.5 s`.
-- Fuse live `TRACK` chains by snapping/merging within `0.45*P` and online-calibrating `speed_per_tick` on straight segments (`|steer_norm| <= 0.25`, `n_chain >= 3`).
-- Provide `build_ghost_pursuit()` (`MAP_MEMORY_ASSIST_TTL = 1.2 s`) to bridge brief blind turns (`MEMORY` state) and `filter_seek_candidates()` (`MAP_MEMORY_CORRIDOR = 1.4*P`) to reject cross-infield stray dashes.
+- **States**: `DISARMED`, `NO FRAME` (camera stall `> 0.50 s`), `TRACK`, `RECOVER` (1–2 sideways dashes `>= 65°` within `RECOVER_RANGE = 1.6*P` -> full lock), `SEEK` (single reachable dash; uncommitted flickers never reject opposite-side dashes or slam full lock within `SEEK_AHEAD_BAND = 0.35*P`), `COAST` (`<= 0.35 s` line loss), `SEARCH` (full lock in last known turn direction), `BACKUP`, and `LOST`.
+- **Turn Commitment**: After `COMMIT_AFTER_SECONDS = 0.20 s` of line loss with `|turn_memory| >= 0.35`, commit to the turn direction for up to `COMMIT_MAX_SECONDS = 8.0 s` to reject opposite-lane false chains, releasing after `3` confirming frames or immediately upon detecting a strong nearby road (`>= 4` dashes, `Z <= 2.2*P`, `|turn_ahead| < 35°`). On clean straights, `_turn_memory` decays faster (`TURN_MEMORY_STRAIGHT_RATE = 0.45`) and `_last_target_side` clears after `3` frames.
 
 ### FR-12: Automated Three-Point Backup Recovery Manoeuvre
 When `backup_enabled = True` ([`controller.py`](../my-car-control-master/modular_driver/controller.py)), `LapController` SHALL execute an automated three-point turn if the vehicle remains in `SEARCH` for `BACKUP_AFTER_SECONDS = 0.5 s`:
@@ -339,8 +334,7 @@ The system SHALL record reproducible race triplets via `--record-dir <dir>` and 
 | **FR-07** | Pure-pursuit path, racing line & curvature | [`perception_base.py`](../my-car-control-master/modular_driver/perception_base.py) (`_pursuit`, `_update_hug`, `_arc_blocked`), [`geometry.py`](../my-car-control-master/modular_driver/geometry.py) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py), [`tools/benchmark.py`](../my-car-control-master/tools/benchmark.py) `--sweep` |
 | **FR-08** | Dynamic-gain steering, smoothing & turn boost | [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`LapController._track`, `steer_byte`, `_turn_boost`), [`config.py`](../my-car-control-master/modular_driver/config.py) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py), [`tools/benchmark.py`](../my-car-control-master/tools/benchmark.py) `--sweep` |
 | **FR-09** | Vision-driven automatic speed control | [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`_auto_speed_score`, `set_auto_speed_bounds`), [`config.py`](../my-car-control-master/modular_driver/config.py) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py); Offline video replay with `--auto-speed` |
-| **FR-10** | Lost-line recovery FSM & turn commitment | [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`_decide`, `_recover`, `_seek`, `_lost`, `_allowed`) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py) (`test_lap_controller_safety`), [`races/race_04_real_mat_2laps`](../races/race_04_real_mat_2laps/) |
-| **FR-11** | Local rolling 2D dash memory | [`map_memory.py`](../my-car-control-master/modular_driver/map_memory.py) (`LocalDashMemory`), [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`_memory_follow`) | Automated: Offline `--map-memory` replay & [`tools/sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py) |
+| **FR-10** | Lost-line recovery FSM & turn commitment | [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`_decide`, `_recover`, `_seek`, `_lost`, `_allowed`) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py) (`test_lap_controller_safety`, `test_border_rejection_and_seek_ahead`), [`races/race_04_real_mat_2laps`](../races/race_04_real_mat_2laps/) |
 | **FR-12** | Three-point backup recovery manoeuvre | [`controller.py`](../my-car-control-master/modular_driver/controller.py) (`_should_back_up`, `_start_backup`, `_backup_step`) | Automated: [`races/race_04_real_mat_2laps`](../races/race_04_real_mat_2laps/) & [`tools/benchmark.py`](../my-car-control-master/tools/benchmark.py) (`real_mat_track_300`) |
 | **FR-13** | Hybrid Unity 6 & Python FPV simulation | [`FpvCameraMjpegStreamer.cs`](../the%20simulation/mini%20race%20car%20project%20sim/Assets/RCCar/Scripts/FpvCameraMjpegStreamer.cs), [`RCCarUdpReceiver.cs`](../the%20simulation/mini%20race%20car%20project%20sim/Assets/RCCar/Scripts/RCCarUdpReceiver.cs), [`RCCarNativeDriver.cs`](../the%20simulation/mini%20race%20car%20project%20sim/Assets/RCCar/Scripts/Native/RCCarNativeDriver.cs), [`run_unity_sim.py`](../my-car-control-master/tools/run_unity_sim.py), [`sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py) (`test_closed_loop_sim`); Unity build & Play Mode HIL |
 | **FR-14** | Triplet race recording & telemetry UI | [`runner.py`](../my-car-control-master/modular_driver/runner.py), [`display.py`](../my-car-control-master/modular_driver/display.py), [`race_recorder.py`](../my-car-control-master/tools/race_recorder.py) | Automated: [`test_race_pipeline.py`](../my-car-control-master/tests/test_race_pipeline.py) `--strict --check-races races` |
