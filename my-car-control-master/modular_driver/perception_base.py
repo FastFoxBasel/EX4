@@ -19,6 +19,9 @@ from .config import (
     CHAIN_BRANCH,
     CHAIN_TURN_MAX_DEG,
     CORNER_LOCAL_DEG,
+    CORNER_LOOKAHEAD_FULL_DEG,
+    CORNER_LOOKAHEAD_MAX_DIST,
+    CORNER_LOOKAHEAD_START_DEG,
     DASH_AREA,
     DASH_AXIS_MAX_DEG,
     DASH_LEN_MAX,
@@ -38,6 +41,7 @@ from .config import (
     HORIZON_FRACTION,
     HORIZON_MAX,
     HORIZON_MIN,
+    HORIZON_PROBE_INTERVAL,
     HORIZON_STEP,
     HORIZON_TRACKING,
     HUG_ATTACK,
@@ -52,6 +56,7 @@ from .config import (
     LINK_MAX_DEG,
     LINK_TOL,
     LOOKAHEAD,
+    LOOKAHEAD_CORNER,
     MAX_CHAIN,
     MAX_RANGE,
     MIN_CONTRAST,
@@ -62,6 +67,7 @@ from .config import (
     ROAD_OK_FRACTION,
     ROAD_SIDE_OFFSET,
     SEED_RANGE,
+    SEED_RANGE_FALLBACK,
     SHAPE_RANGE,
     SIZE_MIN_FRACTION,
     STRAIGHT_FOLLOW,
@@ -183,9 +189,13 @@ class BaseDashFinder:
         dashes, mask = self._candidates(work, hsv, cam, want_mask)
         chain = self._build_chain(dashes, cam)
 
-        # Pitch tracking: try slightly higher/lower horizon and keep the most evenly spaced chain.
+        # Pitch tracking: probe less frequently to avoid 3x CPU latency spikes in corners.
         self._frame += 1
-        if HORIZON_TRACKING and (len(chain) < 3 or self._frame % 5 == 0):
+        should_probe = (
+            (len(chain) >= 3 and self._frame % HORIZON_PROBE_INTERVAL == 0)
+            or (len(chain) < 2 and self._frame % 6 == 0)
+        )
+        if HORIZON_TRACKING and should_probe:
             base = cam.horizon
             best = (self._chain_quality(chain), base, dashes, mask, chain, self.rejects)
             for step in (-HORIZON_STEP, HORIZON_STEP):
@@ -401,7 +411,7 @@ class BaseDashFinder:
                 if elong < (1.15 if bottom else 1.5):
                     drop("round")
                     continue
-                oriented = True
+                oriented = (not bottom) or (length >= len_min * P and bh >= 6)
             elif length > len_max * P + 2.0 * row_depth:
                 drop("long")
                 continue
@@ -485,7 +495,7 @@ class BaseDashFinder:
             vx, vz = d.X - p_end[0], d.Z - p_end[1]
             fwd = float(vx * t_end[0] + vz * t_end[1])
             lat = float(abs(vx * t_end[1] - vz * t_end[0]))
-            if fwd > 0.0 and lat <= ROAD_HALF_WIDTH:
+            if fwd > 0.0 and lat <= min(ROAD_HALF_WIDTH, 2.0 * P):
                 continue
             dist = dist_to_polyline(d.X, d.Z, ref)
             if dist > 1.5 * P:
@@ -670,26 +680,37 @@ class BaseDashFinder:
 
     def _build_chain(self, dashes: list[Dash], cam: GroundCamera) -> list[Dash]:
         self._gap_cache: dict = {}
-        seeds = [d for d in dashes if d.Z <= SEED_RANGE and d.oriented and d.reachable]
-        if self.prev_path is not None:
-            gate = PREV_PATH_GATE + 0.25 * P * self._prev_path_age
-            near_prev = [d for d in seeds if dist_to_polyline(d.X, d.Z, self.prev_path) <= gate]
-            if near_prev or self._prev_path_age <= 2:
-                seeds = near_prev
-        seeds = sorted(seeds, key=self._seed_score, reverse=True)[:6]
-        best_chain: list[Dash] = []
-        best_value = -1e9
-        for seed in seeds:
-            chain, cost = self._grow(seed, dashes)
-            if self._chain_is_backwards(chain):
-                continue
-            value = 1.0 * len(chain) - 0.7 * cost + 1.0 * self._seed_score(seed)
-            if self.turn_hint and len(chain) >= 2:
-                dx, dz = chain[-1].X - chain[0].X, chain[-1].Z - chain[0].Z
-                lead = dx / (math.hypot(dx, dz) or 1.0)
-                value += TURN_HINT_WEIGHT * lead * self.turn_hint
-            if value > best_value:
-                best_value, best_chain = value, chain
+
+        def run_seeds(seed_pool: list[Dash]) -> tuple[list[Dash], float]:
+            seeds = seed_pool
+            if self.prev_path is not None:
+                gate = PREV_PATH_GATE + 0.25 * P * self._prev_path_age
+                near_prev = [d for d in seeds if dist_to_polyline(d.X, d.Z, self.prev_path) <= gate]
+                if near_prev or self._prev_path_age <= 2:
+                    seeds = near_prev
+            seeds = sorted(seeds, key=self._seed_score, reverse=True)[:6]
+            best_c: list[Dash] = []
+            best_v = -1e9
+            for seed in seeds:
+                chain, cost = self._grow(seed, dashes)
+                if self._chain_is_backwards(chain):
+                    continue
+                value = 1.0 * len(chain) - 0.7 * cost + 1.0 * self._seed_score(seed)
+                if self.turn_hint and len(chain) >= 2:
+                    dx, dz = chain[-1].X - chain[0].X, chain[-1].Z - chain[0].Z
+                    lead = dx / (math.hypot(dx, dz) or 1.0)
+                    value += TURN_HINT_WEIGHT * lead * self.turn_hint
+                if value > best_v:
+                    best_v, best_c = value, chain
+            return best_c, best_v
+
+        near_seeds = [d for d in dashes if d.Z <= SEED_RANGE and d.oriented and d.reachable]
+        best_chain, best_value = run_seeds(near_seeds)
+        if len(best_chain) < 2:
+            far_seeds = [d for d in dashes if d.Z <= SEED_RANGE_FALLBACK and d.oriented and d.reachable]
+            far_chain, far_value = run_seeds(far_seeds)
+            if len(far_chain) >= 2:
+                best_chain, best_value = far_chain, far_value
         if len(best_chain) == 1:
             d = best_chain[0]
             if self.prev_path is None or dist_to_polyline(d.X, d.Z, self.prev_path) > 0.6 * P:
@@ -853,18 +874,29 @@ class BaseDashFinder:
         if abs(offset) > 1e-3:
             poly = offset_polyline(poly, offset)
 
+        la = LOOKAHEAD
+        corner = self._corner(chain)
+        if corner is not None:
+            _, c_dist, c_bend, _ = corner
+            start_rad = math.radians(CORNER_LOOKAHEAD_START_DEG)
+            if c_bend >= start_rad and c_dist <= CORNER_LOOKAHEAD_MAX_DIST:
+                span_rad = max(math.radians(CORNER_LOOKAHEAD_FULL_DEG - CORNER_LOOKAHEAD_START_DEG), 1e-6)
+                bend_frac = float(np.clip((c_bend - start_rad) / span_rad, 0.0, 1.0))
+                prox_frac = float(np.clip((CORNER_LOOKAHEAD_MAX_DIST - c_dist) / (1.2 * P), 0.0, 1.0))
+                la = LOOKAHEAD + (LOOKAHEAD_CORNER - LOOKAHEAD) * bend_frac * prox_frac
+
         radius = np.hypot(poly[:, 0], poly[:, 1])
         target = tuple(poly[-1])
-        if radius[0] >= LOOKAHEAD:
+        if radius[0] >= la:
             target = point_along(poly, nearest_arclength(poly) + JOIN_AHEAD)
         else:
             for i in range(len(poly) - 1):
-                if radius[i] < LOOKAHEAD <= radius[i + 1]:
+                if radius[i] < la <= radius[i + 1]:
                     a, b = poly[i], poly[i + 1]
                     d = b - a
                     qa = float(d @ d)
                     qb = 2.0 * float(a @ d)
-                    qc = float(a @ a) - LOOKAHEAD ** 2
+                    qc = float(a @ a) - la ** 2
                     disc = max(qb * qb - 4 * qa * qc, 0.0)
                     t = (-qb + math.sqrt(disc)) / (2 * qa) if qa > 1e-9 else 0.0
                     t = float(np.clip(t, 0.0, 1.0))

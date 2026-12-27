@@ -63,25 +63,37 @@ from .config import (
     RECOVER_RANGE,
     RECOVER_SIDEWAYS_DEG,
     SEARCH_SECONDS,
+    SEEK_AHEAD_BAND,
     SHORT_CHAIN,
     SPEED_FAST_CURVATURE,
     SPEED_SLOW_CURVATURE,
     STEADY_SPEED,
+    STEER_DAMP_ALPHA,
+    STEER_DAMP_GAIN,
+    STEER_DAMP_MAX_RATE,
     STEER_GAIN,
     STEER_LOCK_TICKS,
     STEER_OVERRIDE,
     STEER_OVERRIDE_TICKS,
     STEER_SLEW_PER_FRAME,
     STEER_SMOOTHING,
+    STRAIGHT_CLEAR_SIDE_FRAMES,
     THROTTLE_RAMP_PER_FRAME,
     THROTTLE_STOP,
     THROTTLE_STRAIGHT,
     TIGHT_BEND,
     TIGHT_MIN_CURV,
+    TIGHT_STRAIGHT_EMERGENCY_CURV,
     TIGHT_STRAIGHT_IGNORE_DEG,
+    TIGHT_STRAIGHT_SUPPRESS_DEG,
     TURN_BOOST,
+    TURN_CONTRA_DAMP,
+    TURN_CONTRA_FULL_DEG,
+    TURN_CONTRA_MAX_Z,
+    TURN_CONTRA_START_DEG,
     TURN_MEMORY_MIN,
     TURN_MEMORY_RATE,
+    TURN_MEMORY_STRAIGHT_RATE,
     TURN_SPEED_FRACTION,
     TURN_TRIM_FULL,
     TURN_TRIM_MIN,
@@ -101,6 +113,7 @@ class LapController:
         self.manual_trim = DEFAULT_TRIM
         self.speed_shift = DEFAULT_SPEED_SHIFT
         self.steady_speed = STEADY_SPEED
+        self._auto_speed = False
         self.auto_speed = AUTO_SPEED
         self.auto_speed_min = AUTO_SPEED_MIN_SHIFT
         self.auto_speed_max = AUTO_SPEED_MAX_SHIFT
@@ -137,6 +150,16 @@ class LapController:
         self._armed_at = 0.0
         self.steer_override = STEER_OVERRIDE
         self.turn_trim = 0.0
+        self._prev_curv: float | None = None
+        self._prev_track_t: float | None = None
+        self._dcurv: float = 0.0
+        self._straight_frames: int = 0
+
+    def _reset_deriv(self) -> None:
+        self._prev_curv = None
+        self._prev_track_t = None
+        self._dcurv = 0.0
+        self._straight_frames = 0
 
     # ------------------------------------------------------------ steering
     def _lock(self) -> float:
@@ -163,6 +186,16 @@ class LapController:
         value = int(round(straight + self._steer + self.turn_trim))
         value = clamp(value, int(straight - self.left_range), int(straight + self.right_range))
         return clamp(value, 0x00, 0xFF)
+
+    @property
+    def auto_speed(self) -> bool:
+        return self._auto_speed
+
+    @auto_speed.setter
+    def auto_speed(self, enabled: bool) -> None:
+        self._auto_speed = bool(enabled)
+        if self._auto_speed:
+            self.steady_speed = True
 
     def set_auto_speed_bounds(self, min_shift: int | None = None, max_shift: int | None = None) -> None:
         """Update and clamp the [min, max] speed_shift range used by Automatic Speed."""
@@ -214,6 +247,7 @@ class LapController:
         self._backup_count = 0
         self._backup_end = -1e9
         self._search_since = None
+        self._reset_deriv()
 
     def disarm(self) -> None:
         self.armed = False
@@ -223,6 +257,7 @@ class LapController:
         self.map_memory.reset()
         self._last_cmd_throttle = int(THROTTLE_STOP)
         self._last_cmd_steer_norm = 0.0
+        self._reset_deriv()
 
     # -------------------------------------------------------------- update
     def update(self, perc: Perception | None, now: float) -> Command:
@@ -336,6 +371,7 @@ class LapController:
         if perc is None:
             self._steer *= 0.5
             self._throttle = float(THROTTLE_STOP)
+            self._reset_deriv()
             return Command(CENTER, THROTTLE_STOP, "NO FRAME", "camera stalled - stopped")
 
         strong_road = self._strong_road_ahead(perc)
@@ -375,6 +411,7 @@ class LapController:
             return self._track(perc, now)
 
         self._commit_ok = 0
+        self._reset_deriv()
         if self._lost_since is None:
             self._lost_since = now
             self._memory_at_loss = self._turn_memory
@@ -509,14 +546,16 @@ class LapController:
         def curv(q: Dash) -> float:
             return 2.0 * q.X / max(q.X * q.X + q.Z * q.Z, (0.5 * P) ** 2)
 
+        committed = bool(self._commit_dir and now - self._commit_since <= COMMIT_MAX_SECONDS)
         direction = self._seek_direction(now)
+        filter_dir = self._commit_dir if committed else 0.0
         options = [
             q
             for q in (perc.chain if perc.n_chain == 1 else perc.dashes)
             if q.reachable
             and (
-                self._allowed(curv(q), now, direction, COMMIT_COUNTER_CURV_DASH)
-                or (q.oriented and direction and q.ux * direction >= LEAD_MIN_DASH)
+                self._allowed(curv(q), now, filter_dir, COMMIT_COUNTER_CURV_DASH)
+                or (q.oriented and filter_dir and q.ux * filter_dir >= LEAD_MIN_DASH)
             )
         ]
         if not options:
@@ -538,7 +577,7 @@ class LapController:
         d = min(options, key=lambda q: math.hypot(q.X, q.Z))
         self._aim_bearing = math.atan2(d.X, max(d.Z, 0.1))
         curvature = curv(d)
-        if direction != 0.0:
+        if committed and direction != 0.0 and d.X * direction > SEEK_AHEAD_BAND:
             lock = self.right_range if direction > 0 else -self.left_range
             self._steer = float(lock)
         else:
@@ -702,8 +741,14 @@ class LapController:
         if abs(self._last_bearing) > math.radians(12):
             self._last_target_side = math.copysign(1.0, self._last_bearing)
 
+        straight_ahead = (
+            perc.n_chain >= 3
+            and abs(perc.turn_ahead) < math.radians(TIGHT_STRAIGHT_SUPPRESS_DEG)
+        )
         bend_turn = abs(perc.turn_ahead) / math.radians(BEND_FULL_TURN_DEG)
         bend_curv = abs(perc.curvature) / BEND_FULL_CURVATURE
+        if straight_ahead and abs(perc.curvature) < TIGHT_STRAIGHT_EMERGENCY_CURV:
+            bend_curv = min(bend_curv, 0.55)
         bend = float(np.clip(max(bend_turn, bend_curv), 0.0, 1.0))
         rate = BEND_RISE if bend > self._bend else BEND_FALL
         self._bend += rate * (bend - self._bend)
@@ -713,6 +758,46 @@ class LapController:
             abs(perc.turn_ahead) < math.radians(TIGHT_STRAIGHT_IGNORE_DEG)
             or perc.turn_ahead * perc.curvature > 0
         )
+
+        # Wrong-way curvature attenuation: when approaching a sharp bend and the
+        # near entry leg still curves the opposite way, dampen steering away from it.
+        curv_for_steer = perc.curvature
+        if (
+            perc.n_chain >= 3
+            and abs(perc.turn_ahead) >= math.radians(TURN_CONTRA_START_DEG)
+            and perc.curvature * perc.turn_ahead < 0
+        ):
+            near_z = min(d.Z for d in perc.chain)
+            mid_z = perc.chain[min(2, len(perc.chain) - 1)].Z
+            prox = min(
+                float(np.clip((TURN_CONTRA_MAX_Z - near_z) / (1.2 * P), 0.0, 1.0)),
+                float(np.clip((4.0 * P - mid_z) / (1.5 * P), 0.0, 1.0)),
+            )
+            t_mag = float(np.clip(
+                (abs(perc.turn_ahead) - math.radians(TURN_CONTRA_START_DEG))
+                / max(math.radians(TURN_CONTRA_FULL_DEG - TURN_CONTRA_START_DEG), 1e-6),
+                0.0,
+                1.0,
+            ))
+            curv_for_steer = perc.curvature * (1.0 - TURN_CONTRA_DAMP * t_mag * prox)
+
+        # Curvature-rate damping (PD phase lead) to settle cleanly without overshoot.
+        if self._prev_curv is not None and self._prev_track_t is not None:
+            dt = now - self._prev_track_t
+            if 0.008 <= dt <= 0.15:
+                raw_rate = float(np.clip(
+                    (perc.curvature - self._prev_curv) / dt,
+                    -STEER_DAMP_MAX_RATE,
+                    STEER_DAMP_MAX_RATE,
+                ))
+                self._dcurv += STEER_DAMP_ALPHA * (raw_rate - self._dcurv)
+            else:
+                self._dcurv = 0.0
+        else:
+            self._dcurv = 0.0
+        self._prev_curv = perc.curvature
+        self._prev_track_t = now
+
         eff_gain = (
             self.gain_factor
             if desired_same_way
@@ -721,10 +806,21 @@ class LapController:
                 GAIN_STRAIGHT_FACTOR + 0.25 * (GAIN_TURN_FACTOR - GAIN_STRAIGHT_FACTOR),
             )
         )
-        desired = self.gain * eff_gain * perc.curvature
-        self.tight = self._bend >= TIGHT_BEND and abs(perc.curvature) >= TIGHT_MIN_CURV and desired_same_way
+
+        if straight_ahead:
+            self.tight = abs(perc.curvature) >= TIGHT_STRAIGHT_EMERGENCY_CURV
+        else:
+            self.tight = (
+                self._bend >= TIGHT_BEND
+                and abs(perc.curvature) >= TIGHT_MIN_CURV
+                and desired_same_way
+            )
+
         if self.tight:
             desired = self.right_range if perc.curvature > 0 else -self.left_range
+        else:
+            damp_curv = float(np.clip(STEER_DAMP_GAIN * self._dcurv, -0.22, 0.22))
+            desired = self.gain * eff_gain * (curv_for_steer + damp_curv)
         desired = float(np.clip(desired, -self.left_range, self.right_range))
         target_steer = self._steer + STEER_SMOOTHING * (desired - self._steer)
         step = float(np.clip(target_steer - self._steer, -STEER_SLEW_PER_FRAME, STEER_SLEW_PER_FRAME))
@@ -740,8 +836,21 @@ class LapController:
             sample = frac
         else:
             sample = float(np.clip(perc.lead, -1.0, 1.0))
+        clean_straight = (
+            straight_ahead
+            and abs(perc.curvature) < 0.14
+            and abs(self._last_bearing) < math.radians(10.0)
+        )
+        if clean_straight:
+            self._straight_frames += 1
+            if self._straight_frames >= STRAIGHT_CLEAR_SIDE_FRAMES:
+                self._last_target_side = 0.0
+        else:
+            self._straight_frames = 0
+
         if not self._joining:
-            self._turn_memory += TURN_MEMORY_RATE * (sample - self._turn_memory)
+            mem_rate = TURN_MEMORY_STRAIGHT_RATE if clean_straight else TURN_MEMORY_RATE
+            self._turn_memory += mem_rate * (sample - self._turn_memory)
 
         s = self._speed(perc)
         if self.auto_speed:

@@ -275,6 +275,252 @@ def test_lap_controller_safety() -> None:
     print("[PASS] lap_controller_safety")
 
 
+def test_controller_wobble_and_turn_in() -> None:
+    """Verify straight-line tight-snap suppression, corner feedforward, and PD damping."""
+    # 1. Straight road with moderate curvature must NOT snap to full lock
+    ctrl = LapController()
+    ctrl.arm(now=0.0)
+    dashes_5 = [
+        Dash(
+            x=212.0, y=80.0 - i * 12.0, w=10, h=14, area=120,
+            X=0.0, Z=1.5 + 1.8 * i, ux=0.0, uz=1.0, elong=2.5,
+            contrast=5.0, clipped=False, bottom=False, oriented=True, length=0.65,
+        )
+        for i in range(5)
+    ]
+    path_5 = np.array([[d.X, d.Z] for d in dashes_5], dtype=np.float64)
+    p_straight_err = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=dashes_5, chain=dashes_5, path=path_5,
+        target=(1.0, 3.6), curvature=0.30, turn_ahead=0.0,
+        contrast=5.0, road_v=50.0,
+    )
+    cmd = None
+    for k in range(10):
+        cmd = ctrl.update(p_straight_err, now=0.04 * (k + 1))
+    assert cmd is not None and not ctrl.tight, "Straight road wrongly triggered tight full-lock"
+    assert abs(cmd.steering - CENTER) < 70, f"Straight road steered too hard: {cmd.steering} (center={CENTER})"
+
+    # 2a. Geometric corner lookahead in BlackDashFinder._pursuit():
+    # near dashes sit slightly right (+0.5P/+0.6P) then curve sharply left -> negative curvature
+    from modular_driver.perception_black import BlackDashFinder
+    from modular_driver.config import P as _P
+
+    finder = BlackDashFinder()
+    finder.line_mode = "inside"
+    cam = GroundCamera(424, 92, horizon=0.57, full_height=238.5, crop_top=146.5)
+    pts_left = [
+        (0.5 * _P, 1.2 * _P),
+        (0.6 * _P, 2.0 * _P),
+        (0.2 * _P, 2.9 * _P),
+        (-0.8 * _P, 3.6 * _P),
+        (-2.0 * _P, 3.9 * _P),
+        (-3.2 * _P, 4.0 * _P),
+    ]
+    dashes_la = [
+        Dash(
+            x=212.0, y=80.0 - i * 10.0, w=10, h=14, area=120,
+            X=gx, Z=gz, ux=0.0, uz=1.0, elong=2.5,
+            contrast=5.0, clipped=False, bottom=False, oriented=True, length=0.65,
+        )
+        for i, (gx, gz) in enumerate(pts_left)
+    ]
+    for _ in range(3):
+        _, _, curv_la, turn_la = finder._pursuit(dashes_la, cam)
+    assert turn_la < -math.radians(45.0) and curv_la < 0.0, (
+        f"Corner lookahead failed to turn left early: curv={curv_la:.3f}, turn={math.degrees(turn_la):.1f}deg"
+    )
+
+    # 2b. Wrong-way attenuation in LapController._track():
+    # sharp left corner ahead with contradictory curvature +0.18 suppresses right steer to near-neutral
+    ctrl2 = LapController()
+    ctrl2.arm(now=0.0)
+    dashes_6 = [
+        Dash(
+            x=212.0, y=80.0 - i * 10.0, w=10, h=14, area=120,
+            X=0.0 if i < 2 else -1.5 * (i - 1), Z=1.5 + 1.2 * i, ux=0.0, uz=1.0, elong=2.5,
+            contrast=5.0, clipped=False, bottom=False, oriented=True, length=0.65,
+        )
+        for i in range(6)
+    ]
+    path_6 = np.array([[d.X, d.Z] for d in dashes_6], dtype=np.float64)
+    p_left_entry = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=dashes_6, chain=dashes_6, path=path_6,
+        target=(0.6, 3.5), curvature=0.18, turn_ahead=-math.radians(85.0),
+        contrast=5.0, road_v=50.0,
+    )
+    cmd_turn = ctrl2.update(p_left_entry, now=0.04)
+
+    ctrl_unatt = LapController()
+    ctrl_unatt.arm(now=0.0)
+    p_same_curv_straight = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=dashes_6, chain=dashes_6, path=path_6,
+        target=(0.6, 3.5), curvature=0.18, turn_ahead=0.0,
+        contrast=5.0, road_v=50.0,
+    )
+    cmd_unatt = ctrl_unatt.update(p_same_curv_straight, now=0.04)
+    assert cmd_turn.steering - CENTER <= 5 and cmd_turn.steering < cmd_unatt.steering, (
+        f"Wrong-way attenuation failed: turn={cmd_turn.steering - CENTER:+d}, unatt={cmd_unatt.steering - CENTER:+d}"
+    )
+
+    # 3. PD damping: rapidly decreasing curvature produces less steer than steady curvature
+    p_steady = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=dashes_5, chain=dashes_5, path=path_5,
+        target=(0.5, 3.6), curvature=0.15, turn_ahead=0.0,
+        contrast=5.0, road_v=50.0,
+    )
+    p_high = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=dashes_5, chain=dashes_5, path=path_5,
+        target=(1.0, 3.6), curvature=0.30, turn_ahead=0.0,
+        contrast=5.0, road_v=50.0,
+    )
+    ctrl_steady = LapController()
+    ctrl_steady.arm(now=0.0)
+    ctrl_steady.update(p_steady, now=0.04)
+    cmd_steady = ctrl_steady.update(p_steady, now=0.08)
+
+    ctrl_damp = LapController()
+    ctrl_damp.arm(now=0.0)
+    ctrl_damp.update(p_high, now=0.04)
+    cmd_damp = ctrl_damp.update(p_steady, now=0.08)
+    assert cmd_damp.steering < cmd_steady.steering, (
+        f"Expected PD damping to reduce steer on falling curvature: {cmd_damp.steering} >= {cmd_steady.steering}"
+    )
+
+    print(
+        f"[PASS] controller_wobble_and_turn_in "
+        f"(straight_steer={cmd.steering - CENTER:+d}, "
+        f"left_entry={cmd_turn.steering - CENTER:+d}, "
+        f"damp={cmd_damp.steering - CENTER:+d}<{cmd_steady.steering - CENTER:+d})"
+    )
+
+
+def test_border_rejection_and_seek_ahead() -> None:
+    """Verify border-line rejection, fallback seeding, and no SEEK full-lock slam."""
+    from modular_driver.config import P as _P
+    from modular_driver.perception_black import BlackDashFinder
+
+    # 1. BlackDashFinder rejects a faint-gap speck along a continuous solid black border line
+    raw = np.full((360, 640, 3), 220, dtype=np.uint8)
+    cam_full = GroundCamera(640, 360, horizon=0.57)
+
+    # Curved solid black border on the left side with a 2px faint break near the top
+    border_pts = []
+    for z in np.linspace(1.6 * _P, 5.1 * _P, 80):
+        bx = -1.6 * _P - 0.12 * (z - 1.6 * _P) ** 2
+        ix, iy = cam_full.to_image(bx, z)
+        border_pts.append((int(round(ix)), int(round(iy))))
+    cv2.polylines(raw, [np.array(border_pts, dtype=np.int32)], False, (25, 25, 25), thickness=4)
+    # Paint a tiny faint 2px gap along the upper border (mimicking glare/marker fade)
+    gx_gap, gy_gap = border_pts[52]
+    cv2.circle(raw, (gx_gap, gy_gap), 2, (165, 165, 165), -1)
+
+    # 4 crisp black centre dashes straight ahead
+    for i in range(4):
+        z0 = (1.5 + i * 1.0) * _P
+        z1 = z0 + 0.48 * _P
+        x_half = 0.08 * _P
+        poly_w = np.array([
+            (-x_half, z0), (x_half, z0), (x_half, z1), (-x_half, z1)
+        ], dtype=np.float64)
+        px_pts = [cam_full.to_image(float(x), float(z)) for x, z in poly_w]
+        cv2.fillConvexPoly(raw, np.array(px_pts, dtype=np.int32), (20, 20, 20))
+
+    finder = BlackDashFinder()
+    perc = finder.find(raw)
+    assert perc.n_chain >= 3, f"Expected >=3 chained centre dashes, got {perc.n_chain}"
+    border_hits = [d for d in perc.dashes if d.X < -0.9 * _P]
+    assert not border_hits, f"Fake border dash slipped through: {border_hits}"
+
+    # 2. Stubby bottom-clipped dash (oriented=False) + 3 far dashes > SEED_RANGE still chain via fallback
+    cam_w = GroundCamera(424, 92, horizon=0.57, full_height=238.5, crop_top=146.5)
+    stubby = Dash(
+        x=212.0, y=90.0, w=20, h=6, area=100,
+        X=0.0, Z=0.8 * _P, ux=1.0, uz=0.0, elong=1.2,
+        contrast=4.0, clipped=True, bottom=True, oriented=False, length=0.35 * _P,
+    )
+    far_chain = [
+        Dash(
+            x=212.0, y=40.0 - i * 10.0, w=8, h=8, area=40,
+            X=0.0, Z=(2.9 + i * 1.0) * _P, ux=0.0, uz=1.0, elong=2.5,
+            contrast=4.0, clipped=False, bottom=False, oriented=True, length=0.5 * _P,
+        )
+        for i in range(3)
+    ]
+    finder._hsv_s = np.full((92, 424, 3), 50, dtype=np.uint8)
+    finder.cam = cam_w
+    finder.road_v = 50.0
+    finder.prev_path = None
+    finder._prev_path_age = 99
+    built = finder._build_chain([stubby] + far_chain, cam_w)
+    assert len(built) >= 3, f"Fallback seed range failed to chain 3 far dashes: got {len(built)}"
+
+    # 3. Hairpin left -> clean straight -> 1-frame SEEK ahead must NOT slam full-lock left
+    ctrl = LapController()
+    ctrl.arm(now=0.0)
+    left_dashes = [
+        Dash(
+            x=180.0 - i * 15.0, y=80.0 - i * 12.0, w=10, h=14, area=120,
+            X=-0.5 * (i + 1), Z=1.5 + 1.2 * i, ux=-0.5, uz=0.86, elong=2.5,
+            contrast=5.0, clipped=False, bottom=False, oriented=True, length=0.65,
+        )
+        for i in range(4)
+    ]
+    p_left = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=left_dashes, chain=left_dashes,
+        path=np.array([[d.X, d.Z] for d in left_dashes], dtype=np.float64),
+        target=(-1.5, 3.0), curvature=-0.45, turn_ahead=-math.radians(30.0),
+        contrast=5.0, road_v=50.0,
+    )
+    t = 0.0
+    for _ in range(8):
+        t += 0.04
+        ctrl.update(p_left, now=t)
+
+    p_straight = _make_straight_perception()
+    for _ in range(4):
+        t += 0.04
+        ctrl.update(p_straight, now=t)
+
+    ahead_dash = Dash(
+        x=212.0, y=75.0, w=10, h=14, area=120,
+        X=0.0, Z=0.9 * _P, ux=0.0, uz=1.0, elong=2.5,
+        contrast=5.0, clipped=False, bottom=False, oriented=True, length=0.65,
+    )
+    p_seek = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=[ahead_dash], chain=[ahead_dash],
+        path=np.array([[0.0, 0.9 * _P]], dtype=np.float64),
+        target=(0.0, 0.9 * _P), curvature=0.0, turn_ahead=0.0,
+        contrast=5.0, road_v=50.0,
+    )
+    t += 0.04
+    cmd_seek = ctrl.update(p_seek, now=t)
+    assert cmd_seek.state == "SEEK", f"Expected SEEK, got {cmd_seek.state}"
+    assert abs(cmd_seek.steering - CENTER) <= 15, (
+        f"SEEK ahead slammed steering after straight: {cmd_seek.steering - CENTER:+d}"
+    )
+
+    p_empty = Perception(
+        work=np.zeros((92, 424, 3), dtype=np.uint8),
+        dashes=[], chain=[], path=np.zeros((0, 2), dtype=np.float64),
+        target=None, curvature=0.0, turn_ahead=0.0, contrast=0.0, road_v=50.0,
+    )
+    t += 0.04
+    cmd_coast = ctrl.update(p_empty, now=t)
+    assert cmd_coast.state == "COAST", f"Expected COAST on 1-frame drop after straight, got {cmd_coast.state}"
+
+    print(
+        f"[PASS] border_rejection_and_seek_ahead "
+        f"(chain={perc.n_chain}, fallback={len(built)}, seek_steer={cmd_seek.steering - CENTER:+d}, drop={cmd_coast.state})"
+    )
+
+
 def test_hardware_failsafes() -> None:
     """Verify SingleInstanceLock mutual exclusion and SafeSender stale-command stop."""
     # Use a dedicated test port so we never interfere with a live driver on 23459
@@ -565,6 +811,8 @@ def main() -> int:
     test_ground_camera_round_trip()
     test_geometry_helpers()
     test_lap_controller_safety()
+    test_controller_wobble_and_turn_in()
+    test_border_rejection_and_seek_ahead()
     test_hardware_failsafes()
     s_rec = test_triplet_recording(strict=args.strict)
     s_sim = test_closed_loop_sim(strict=args.strict)

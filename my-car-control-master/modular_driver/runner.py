@@ -411,6 +411,14 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                         else:
                             controller.turn_boost = float(TURN_BOOST)
                         controller.steady_speed = args.steady_speed or default_steady
+                        controller.auto_speed = bool(getattr(args, "auto_speed", False)) or default_auto_speed
+                        controller.set_auto_speed_bounds(
+                            default_auto_min if auto_min_arg is None else auto_min_arg,
+                            default_auto_max if auto_max_arg is None else auto_max_arg,
+                        )
+                        controller.map_memory_enabled = bool(getattr(args, "map_memory", False)) or default_map_memory
+                        if not controller.map_memory_enabled:
+                            controller.map_memory.reset()
                         controller.backup_enabled = default_backup and not args.no_backup
                         controller.backup_speed = (
                             variant.default_backup_speed
@@ -461,8 +469,12 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                 controller.backup_enabled = not controller.backup_enabled
                 print("Back-up (three-point turn):", "ON" if controller.backup_enabled else "OFF")
             elif key in (ord("s"), ord("S")):
-                controller.steady_speed = not controller.steady_speed
-                print("Steady speed in turns:", "ON" if controller.steady_speed else "OFF")
+                if controller.auto_speed:
+                    controller.steady_speed = True
+                    print("Steady speed stays ON while Automatic speed is ON")
+                else:
+                    controller.steady_speed = not controller.steady_speed
+                    print("Steady speed in turns:", "ON" if controller.steady_speed else "OFF")
             elif key in (ord("u"), ord("U")):
                 controller.auto_speed = not controller.auto_speed
                 lo_t, hi_t = controller.auto_speed_throttle_bounds()
@@ -608,6 +620,16 @@ def run(args: argparse.Namespace, variant: DriverVariant) -> None:
                             controller.backup_enabled = bool(dispatched.default_backup_enabled)
                         if dispatched.default_backup_speed is not None:
                             controller.backup_speed = int(dispatched.default_backup_speed)
+                        if not getattr(args, "auto_speed", False) and dispatched.default_auto_speed is not None:
+                            controller.auto_speed = bool(dispatched.default_auto_speed)
+                        if auto_min_arg is None and dispatched.default_auto_speed_min is not None:
+                            controller.set_auto_speed_bounds(min_shift=int(dispatched.default_auto_speed_min))
+                        if auto_max_arg is None and dispatched.default_auto_speed_max is not None:
+                            controller.set_auto_speed_bounds(max_shift=int(dispatched.default_auto_speed_max))
+                        if not getattr(args, "map_memory", False) and dispatched.default_map_memory is not None:
+                            controller.map_memory_enabled = bool(dispatched.default_map_memory)
+                            if not controller.map_memory_enabled:
+                                controller.map_memory.reset()
                         if dispatched.extra_top_view and not variant.extra_top_view:
                             extra_top_ref[0] = float(dispatched.extra_top_view)
                         minimap.show_paint_feedback = dispatched.show_paint_feedback

@@ -23,7 +23,7 @@ THROTTLE_CREEP = THROTTLE_CURVE
 THROTTLE_RAMP_PER_FRAME = 2                             # gentle speed-up (slowing is instant)
 TURN_SPEED_FRACTION = 0.85                              # speed in turns vs. straights
 STEADY_SPEED = True                                     # True: ignore TURN_SPEED_FRACTION
-TURN_BOOST = 4                                          # extra throttle at full lock
+TURN_BOOST = 6                                          # extra throttle at full lock
 TURN_BOOST_LEVELS = (0, 2, 4, 6)
 DEFAULT_SPEED_SHIFT = 4                                 # start-up manual speed shift
 
@@ -48,6 +48,7 @@ BACKUP_MAX_REPEATS = 3
 FOCAL_FRACTION = 0.36
 HORIZON_FRACTION = 0.57
 HORIZON_TRACKING = True
+HORIZON_PROBE_INTERVAL = 25                             # probe pitch ~1 Hz on good chains (avoids 45 ms spikes)
 HORIZON_STEP = 0.025
 HORIZON_MIN, HORIZON_MAX = 0.48, 0.68
 
@@ -76,9 +77,21 @@ STRAIGHT_TOLERANCE = 0.9 * P
 STRAIGHT_FOLLOW = 0.30
 STEER_SMOOTHING = 0.75
 STEER_SLEW_PER_FRAME = 60
+STEER_DAMP_GAIN = 0.08                                  # phase-lead damping on filtered d(curvature)/dt
+STEER_DAMP_ALPHA = 0.30                                 # EMA smoothing factor for d(curvature)/dt
+STEER_DAMP_MAX_RATE = 2.5                               # clamp raw d(curvature)/dt against centroid jitter
 LOOKAHEAD = 2.0 * P
+LOOKAHEAD_CORNER = 2.75 * P                             # extended lookahead when approaching a sharp bend
+CORNER_LOOKAHEAD_START_DEG = 22.0
+CORNER_LOOKAHEAD_FULL_DEG = 60.0
+CORNER_LOOKAHEAD_MAX_DIST = 3.2 * P                     # only extend lookahead within this corner distance
 
-GAIN_STRAIGHT_FACTOR = 0.40
+TURN_CONTRA_START_DEG = 45.0                            # attenuate wrong-way curvature above this angle
+TURN_CONTRA_FULL_DEG = 85.0
+TURN_CONTRA_DAMP = 0.85                                 # max attenuation of wrong-way entry curvature
+TURN_CONTRA_MAX_Z = 2.4 * P                             # near-dash proximity gate for attenuation
+
+GAIN_STRAIGHT_FACTOR = 0.55
 GAIN_TURN_FACTOR = 1.40
 BEND_FULL_TURN_DEG = 60.0
 BEND_FULL_CURVATURE = 0.30
@@ -87,6 +100,8 @@ BEND_FALL = 0.15
 TIGHT_BEND = 0.85
 TIGHT_MIN_CURV = 0.22
 TIGHT_STRAIGHT_IGNORE_DEG = 10.0                        # treat |turn_ahead| < 10 deg as straight for TIGHT
+TIGHT_STRAIGHT_SUPPRESS_DEG = 18.0                      # suppress straight-road full-lock snap when n_chain >= 3
+TIGHT_STRAIGHT_EMERGENCY_CURV = 0.62                    # still snap full lock on straights above this curvature
 SPEED_SLOW_CURVATURE = 0.30
 SPEED_FAST_CURVATURE = 0.08
 
@@ -94,8 +109,8 @@ SPEED_FAST_CURVATURE = 0.08
 # Automatic speed (vision-driven throttle between user-set [min, max] bounds)
 # =============================================================================
 AUTO_SPEED = False                                      # toggle with 'U' or --auto-speed
-AUTO_SPEED_MIN_SHIFT = -4                               # min shift (throttle 140) on curves / ending paths
-AUTO_SPEED_MAX_SHIFT = 10                               # max shift (throttle 154) on long straight paths
+AUTO_SPEED_MIN_SHIFT = 6                                # min shift (throttle 150) on curves / ending paths
+AUTO_SPEED_MAX_SHIFT = 8                                # max shift (throttle 152) on long straight paths
 AUTO_SPEED_SHIFT_STEP = 2                               # step size for 1/2 (min) and 3/4 (max) keys
 AUTO_SPEED_SHIFT_FLOOR = -10                            # lowest allowed min shift (throttle 134)
 AUTO_SPEED_SHIFT_CEIL = 30                              # highest allowed max shift (throttle 174)
@@ -105,14 +120,14 @@ AUTO_SPEED_STRAIGHT_CURV = 0.06                         # |curvature| <= this ->
 AUTO_SPEED_CURVE_CURV = 0.26                            # |curvature| >= this -> curved (0.0)
 AUTO_SPEED_TURN_LOW_DEG = 6.0                           # |turn_ahead| <= this -> straight (1.0)
 AUTO_SPEED_TURN_HIGH_DEG = 30.0                         # |turn_ahead| >= this -> corner ahead (0.0)
-AUTO_SPEED_RISE = 0.15                                  # smooth ramp-up rate per frame on straights
+AUTO_SPEED_RISE = 0.25                                  # crisp ramp-up rate per frame on straights
 AUTO_SPEED_FALL = 0.60                                  # rapid slow-down rate per frame near turns/path end
 
 # =============================================================================
 # Racing line through corners
 # =============================================================================
 HUG_OUTSIDE = 0.8 * P
-HUG_INSIDE = 1.3 * P
+HUG_INSIDE = 0.85 * P
 HUG_MIN_RADIUS = 1.0 * P
 TURN_IN_DIST = 2.5 * P
 CORNER_LOCAL_DEG = 15.0
@@ -132,6 +147,9 @@ RECOVER_SIDEWAYS_DEG = 65.0
 RECOVER_CORRIDOR = 1.5 * P
 RECOVER_LOCK_FRACTION = 1.0
 TURN_MEMORY_RATE = 0.15
+TURN_MEMORY_STRAIGHT_RATE = 0.45                        # faster decay of stale turn memory on clean straights
+STRAIGHT_CLEAR_SIDE_FRAMES = 3                          # clean straight frames before clearing _last_target_side
+SEEK_AHEAD_BAND = 0.35 * P                              # lateral band treated as "ahead" (never full-lock slam)
 TURN_MEMORY_MIN = 0.15
 
 COMMIT_MIN = 0.35
@@ -189,6 +207,7 @@ SHOW = 2  # display scale over the work resolution
 WHITE_SATURATION_MAX = 95
 MAX_RANGE = 5.2 * P
 SEED_RANGE = 2.6 * P
+SEED_RANGE_FALLBACK = 3.8 * P                           # fallback seed range when near seeds form no chain
 SHAPE_RANGE = 2.8 * P
 MIN_CONTRAST = 1.60
 MAX_CHAIN = 8
@@ -238,6 +257,10 @@ DARK_LO_MARGIN = 70
 DARK_HI_MARGIN = 110
 ROAD_V_MARGIN = 60
 GAP_ABS_MARGIN = 14.0
+BORDER_SOFT_MARGIN = 32.0                               # inverted-V margin above road_v for solid border detection
+BORDER_MIN_W_FRAC = 0.20                                # min bbox width fraction for a solid border line
+BORDER_MIN_H_FRAC = 0.35                                # min bbox height fraction for a solid border line
+BORDER_MIN_AREA_FRAC = 0.012                            # min pixel area fraction for a solid border line
 
 # =============================================================================
 # Auto-color perception & pre-drive scanner (CIE Lab)
@@ -313,6 +336,7 @@ __all__ = [
     "FOCAL_FRACTION",
     "HORIZON_FRACTION",
     "HORIZON_TRACKING",
+    "HORIZON_PROBE_INTERVAL",
     "HORIZON_STEP",
     "HORIZON_MIN",
     "HORIZON_MAX",
@@ -335,7 +359,18 @@ __all__ = [
     "STRAIGHT_FOLLOW",
     "STEER_SMOOTHING",
     "STEER_SLEW_PER_FRAME",
+    "STEER_DAMP_GAIN",
+    "STEER_DAMP_ALPHA",
+    "STEER_DAMP_MAX_RATE",
     "LOOKAHEAD",
+    "LOOKAHEAD_CORNER",
+    "CORNER_LOOKAHEAD_START_DEG",
+    "CORNER_LOOKAHEAD_FULL_DEG",
+    "CORNER_LOOKAHEAD_MAX_DIST",
+    "TURN_CONTRA_START_DEG",
+    "TURN_CONTRA_FULL_DEG",
+    "TURN_CONTRA_DAMP",
+    "TURN_CONTRA_MAX_Z",
     "GAIN_STRAIGHT_FACTOR",
     "GAIN_TURN_FACTOR",
     "BEND_FULL_TURN_DEG",
@@ -345,6 +380,8 @@ __all__ = [
     "TIGHT_BEND",
     "TIGHT_MIN_CURV",
     "TIGHT_STRAIGHT_IGNORE_DEG",
+    "TIGHT_STRAIGHT_SUPPRESS_DEG",
+    "TIGHT_STRAIGHT_EMERGENCY_CURV",
     "SPEED_SLOW_CURVATURE",
     "SPEED_FAST_CURVATURE",
     "HUG_OUTSIDE",
@@ -364,6 +401,9 @@ __all__ = [
     "RECOVER_CORRIDOR",
     "RECOVER_LOCK_FRACTION",
     "TURN_MEMORY_RATE",
+    "TURN_MEMORY_STRAIGHT_RATE",
+    "STRAIGHT_CLEAR_SIDE_FRAMES",
+    "SEEK_AHEAD_BAND",
     "TURN_MEMORY_MIN",
     "COMMIT_MIN",
     "COMMIT_AFTER_SECONDS",
@@ -400,6 +440,7 @@ __all__ = [
     "WHITE_SATURATION_MAX",
     "MAX_RANGE",
     "SEED_RANGE",
+    "SEED_RANGE_FALLBACK",
     "SHAPE_RANGE",
     "MIN_CONTRAST",
     "MAX_CHAIN",
@@ -443,6 +484,10 @@ __all__ = [
     "DARK_HI_MARGIN",
     "ROAD_V_MARGIN",
     "GAP_ABS_MARGIN",
+    "BORDER_SOFT_MARGIN",
+    "BORDER_MIN_W_FRAC",
+    "BORDER_MIN_H_FRAC",
+    "BORDER_MIN_AREA_FRAC",
     "AUTO_SCAN_CONFIRM_FRAMES",
     "AUTO_SCAN_WINDOW",
     "AUTO_SCAN_MIN_CHAIN",

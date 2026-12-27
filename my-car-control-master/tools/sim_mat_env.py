@@ -808,6 +808,16 @@ def run_sim_race(
                             controller.turn_boost = max(0.0, float(dispatched.default_turn_boost))
                         if dispatched.default_steady_speed is not None:
                             controller.steady_speed = bool(dispatched.default_steady_speed)
+                        if not auto_speed and dispatched.default_auto_speed is not None:
+                            controller.auto_speed = bool(dispatched.default_auto_speed)
+                        if dispatched.default_auto_speed_min is not None:
+                            controller.set_auto_speed_bounds(min_shift=int(dispatched.default_auto_speed_min))
+                        if dispatched.default_auto_speed_max is not None:
+                            controller.set_auto_speed_bounds(max_shift=int(dispatched.default_auto_speed_max))
+                        if not map_memory and dispatched.default_map_memory is not None:
+                            controller.map_memory_enabled = bool(dispatched.default_map_memory)
+                            if not controller.map_memory_enabled:
+                                controller.map_memory.reset()
                         minimap.show_paint_feedback = dispatched.show_paint_feedback
                         minimap.mode_label = f"Sim Auto ({dispatched.mode_label}): {prof.short_label}"
                     else:
