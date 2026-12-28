@@ -1,6 +1,6 @@
 # Calibration, Tuning & Automated Benchmark (EX4)
 
-This document defines the **calibration, offline parameter optimization, and automated benchmarking** workflow for the EX4 autonomous WiFi FPV RC mini-car framework across both **closed-loop simulation** and **real recorded RC car videos**. All parameters, workflows, and figures below are grounded in the repository code and measured directly by [`benchmark.py`](../my-car-control-master/tools/benchmark.py) into [`races/benchmark_results.json`](../races/benchmark_results.json).
+This document defines the **calibration, offline parameter optimization, and automated benchmarking** workflow for the EX4 autonomous WiFi FPV RC mini-car framework across both **closed-loop simulation** and **real recorded RC car videos**. All parameters, workflows, and figures below are grounded in the repository code and measured directly by [`benchmark.py`](../my-car-control-master/tools/benchmark.py) into [`race-videos/benchmark_results.json`](../race-videos/benchmark_results.json).
 
 ---
 
@@ -57,12 +57,12 @@ CompositeScore = 100 * (
 
 ## 2. Automated Benchmark Methodology & Measured Results
 
-[`benchmark.py`](../my-car-control-master/tools/benchmark.py) runs the **unmodified** `modular_driver` perception and `LapController` state machine across both **real recorded videos** ([`videos/raw/`](../videos/raw/)) and **closed-loop headless Play-Mat FPV simulation** ([`sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py)), using deterministic frame timestamps (`t = frame / fps`) so controller timers (`COMMIT_AFTER_SECONDS`, `COAST_SECONDS`, `BACKUP_AFTER_SECONDS`) are 100% reproducible.
+[`benchmark.py`](../my-car-control-master/tools/benchmark.py) runs the **unmodified** `modular_driver` perception and `LapController` state machine across both **real recorded videos** (archived inputs used at benchmark generation time) and **closed-loop headless Play-Mat FPV simulation** ([`sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py)), using deterministic frame timestamps (`t = frame / fps`) so controller timers (`COMMIT_AFTER_SECONDS`, `COAST_SECONDS`, `BACKUP_AFTER_SECONDS`) are 100% reproducible.
 
 ### 2.1 Test Environment
 - **OS / CPU**: Windows 11 (`Windows-11-10.0.26300-SP0`), 16 logical CPU cores
 - **Runtime**: Python `3.15.2`, OpenCV `5.0.0`, NumPy `2.5.4` (CPU-only execution)
-- **Full JSON Output**: [`races/benchmark_results.json`](../races/benchmark_results.json)
+- **Full JSON Output**: [`race-videos/benchmark_results.json`](../race-videos/benchmark_results.json)
 
 ### 2.2 Simulation vs. Real Videos: Full Measured Results Table (5 EX4 Scenarios)
 
@@ -78,14 +78,14 @@ CompositeScore = 100 * (
 1. **Real-Time CPU Headroom Across All Scenarios**: Every scenario exceeds the 25 FPS camera cadence on CPU alone (**32.9 – 68.1 achievable FPS**), with `black` / inverted-frame detection (`18.00 ms/frame`, 55.6 FPS) significantly faster than `white` / `auto` paint-masked detection (`29.21 – 30.39 ms/frame`, 32.9–34.2 FPS).
 2. **Closed-Loop Simulation Stability**: All three simulation modes (`sim_white_lap`, `sim_auto_lap`, `sim_black_mat`) sustain **100.0% armed TRACK**, **0 losses**, **0 off-track frames**, and strong multi-dash chains (**5.18 – 5.38 dashes/frame**) covering **47.62 – 73.23 m** of track at `2.97 – 3.65 m/s`. The 2% difference in `sim_auto_lap` (`98.0%` overall vs. `100.0%` armed) is purely the 10-frame (`0.40 s`) initial `MatColorScanner` color-lock phase.
 3. **Why Real-Video Clips Diverge Under Open-Loop Replay**:
-   - `real_mat_short` ([`videos/raw/mat_drive_20261225_195054.mp4`](../videos/raw/mat_drive_20261225_195054.mp4)): A `1920x1056` HUD cockpit recording (rather than raw FPV camera video), causing UI overlays and double-cropping to fragment dash chains (`0.88` avg chain, `29.3% TRACK`, 14 loss episodes) — confirming why raw uncropped video capture (`original.mp4` in Task 8) is essential.
-   - `real_mat_track_300` ([`videos/raw/20260629103348.mp4`](../videos/raw/20260629103348.mp4)): Non-mat wide-angle footage that exhibits `0.0% TRACK` under flat-ground FPV dash detection, cleanly exercising the controller's open-loop failsafe progression (`SEEK` -> `COAST` -> `SEARCH` -> `BACKUP`, 203 `SEARCH` / 69 `BACKUP` / 27 `COAST` frames).
+   - `real_mat_short` (archived `mat_drive_20261225_195054.mp4`, later removed from the repository to keep video storage lean): A `1920x1056` HUD cockpit recording (rather than raw FPV camera video), causing UI overlays and double-cropping to fragment dash chains (`0.88` avg chain, `29.3% TRACK`, 14 loss episodes) — confirming why raw uncropped video capture (`original.mp4` in Task 8) is essential.
+   - `real_mat_track_300` (archived `20260629103348.mp4`, later removed from the repository): Non-mat wide-angle footage that exhibits `0.0% TRACK` under flat-ground FPV dash detection, cleanly exercising the controller's open-loop failsafe progression (`SEEK` -> `COAST` -> `SEARCH` -> `BACKUP`, 203 `SEARCH` / 69 `BACKUP` / 27 `COAST` frames).
 
 ---
 
 ## 3. Closed-Loop Simulation Parameter Sweep (`--sweep --sweep-target sim`)
 
-An 18-trial closed-loop grid sweep (`3 gain scales x 3 speed shifts x 2 line modes`, 200 frames/trial) was executed on [`sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py) and stored in [`races/benchmark_results.json`](../races/benchmark_results.json):
+An 18-trial closed-loop grid sweep (`3 gain scales x 3 speed shifts x 2 line modes`, 200 frames/trial) was executed on [`sim_mat_env.py`](../my-car-control-master/tools/sim_mat_env.py) and stored in [`race-videos/benchmark_results.json`](../race-videos/benchmark_results.json):
 
 | Rank | `STEER_GAIN` (Scale) | `speed_shift` | `line_mode` | Composite Score | `% TRACK` | Losses | Smooth (`\|Δwheel\|`) | Full-Lock `%` | Mean Speed | Mean `proc_ms` |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -99,7 +99,7 @@ An 18-trial closed-loop grid sweep (`3 gain scales x 3 speed shifts x 2 line mod
 | **18 (Worst)** | **94.5 (0.75x)** | **+4** | **`inside`** | **52.62** | **49.0%** | **1** | **6.64** | **44.0%** | **135.62** | 17.68 |
 
 ### Engineering Insight: Why Closed-Loop Simulation Is Essential for Tuning
-In closed-loop simulation, steering commands physically move the car: aggressive apex-cutting (`line_mode="inside"`) at `+4` speed shift and `0.75x`–`1.25x` gain pushes the vehicle too close to the inside curb, collapsing tracking to **`48.5% – 49.0% TRACK`**, saturating steering at **`44.0% – 45.0%` full-lock**, and triggering repeated three-point `BACKUP` recoveries. By contrast, centerline pursuit (`line_mode="off"`) at `1.00x – 1.25x` gain (`126.0 – 157.5`) achieves **`100.0% TRACK`** with **`0` losses**, only **`1.0% – 2.5%` full-lock**, and smooth **`2.70 – 3.10` ticks/frame** steering changes.
+In closed-loop simulation on the white-dash mat, steering commands physically move the car: aggressive apex-cutting (`line_mode="inside"`) at `+4` speed shift and `0.75x`–`1.25x` gain pushes the vehicle too close to the inside curb, collapsing tracking to **`48.5% – 49.0% TRACK`**, saturating steering at **`44.0% – 45.0%` full-lock**, and triggering repeated three-point `BACKUP` recoveries. By contrast, centerline pursuit (`line_mode="off"`) at `1.00x – 1.25x` gain (`126.0 – 157.5`) achieves **`100.0% TRACK`** with **`0` losses**, only **`1.0% – 2.5%` full-lock**, and smooth **`2.70 – 3.10` ticks/frame** steering changes. Separately, live track tuning on the physical black-dash white tabletop mat ([`race-videos/Race_05_final/`](../race-videos/Race_05_final/)) established the updated `BLACK_VARIANT` defaults in [`drive_black.py`](../my-car-control-master/modular_driver/drive_black.py) (`gain=114.0 [19%]`, `turn_boost=6`, `speed_shift=8`, `auto_speed=True [8..12]`, `line_mode="inside"`, `backup_enabled=False`).
 
 ---
 
@@ -108,12 +108,12 @@ In closed-loop simulation, steering commands physically move the car: aggressive
 ```powershell
 $py = "my-car-control-master\.venv\Scripts\python.exe"
 
-# 1. Run full EX4 real-video + closed-loop simulation benchmark & 18-trial sim sweep
-& $py my-car-control-master\tools\benchmark.py --sweep --sweep-target sim --sweep-frames 200 --output races\benchmark_results.json
+# 1. Run full EX4 closed-loop simulation benchmark & 18-trial sim sweep
+& $py my-car-control-master\tools\benchmark.py --sweep --sweep-target sim --sweep-frames 200 --output race-videos\benchmark_results.json
 
 # 2. Run benchmark without parameter sweep (fast ~30s check)
-& $py my-car-control-master\tools\benchmark.py --output races\benchmark_results.json
+& $py my-car-control-master\tools\benchmark.py --output race-videos\benchmark_results.json
 
 # 3. Run standalone headless closed-loop simulation with overhead sky video
-& $py my-car-control-master\tools\sim_mat_env.py --mode auto --frames 500 --record-dir races\race_sim_check --sky-video
+& $py my-car-control-master\tools\sim_mat_env.py --mode auto --frames 500 --record-dir race-videos\race_sim_check --sky-video
 ```

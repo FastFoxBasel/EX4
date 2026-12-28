@@ -8,7 +8,7 @@ Usage::
 
     python main.py
     python main.py --gpu
-    python main.py --video videos/raw/20260629103348.mp4
+    python main.py --video race-videos/race_01_sim_white_lap/original.mp4
 """
 from __future__ import annotations
 

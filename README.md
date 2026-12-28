@@ -1,11 +1,36 @@
 # Autonomous WiFi FPV RC Mini Car — Dash-Following & Hybrid Simulation (EX4)
 
-An end-to-end autonomous driving, computer-vision perception, and multi-mode simulation platform for a low-cost WiFi FPV RC mini car. The system combines real-time centre-dash lane following on printed play-mats, a Hybrid Unity 6 3D simulator (Python Video Bridge and Native C#), a deterministic Headless Python FPV play-mat simulator, and automated race recording, testing, and benchmarking.
+An end-to-end autonomous driving, computer-vision perception, and multi-mode simulation platform for a low-cost WiFi FPV RC mini car. It automatically detects whether your track has **white dashes** or **black dashes**, runs on a standard laptop CPU with only Python + OpenCV + NumPy, and includes a zero-install 3D Windows simulator.
 
-> **Quick Start — Main Entry Point:** Run [`main.py`](main.py) from the repository root (`EX4/`), which launches the recommended auto-color driver (`modular_driver/drive_auto.py`):
-> ```powershell
-> .\my-car-control-master\.venv\Scripts\python.exe .\main.py
-> ```
+---
+
+## Quick Start (Choose One)
+
+### Option A — Try the 3D Simulator Right Away (Zero Install, Windows)
+No Python or Unity Editor required:
+1. Double-click [`run_simulation.bat`](run_simulation.bat) in the repository root.
+2. Press **`M`** to switch to standalone autonomous C# driving (no Python needed).
+3. Press **`Tab`** to switch between the roof FPV camera and overhead Sky view, **`R`** to reset the car, and **`H`** to toggle the HUD.
+
+### Option B — Drive the Real RC Car (3 Steps)
+1. **Install Python packages once** (Python 3.9+):
+   ```powershell
+   pip install -r requirements.txt
+   ```
+2. **Connect to the car's WiFi** (`172.16.11.1`) and start the auto-color driver:
+   ```powershell
+   python main.py
+   ```
+   *(Or just double-click [`run_car.bat`](run_car.bat) on Windows.)*
+3. **Drive safely:** Wait ~1 second for the header to lock onto your mat's colors, then click the window and press **`A`** to drive, **`X`** or **`Space`** to stop, and **`Q`** to quit.
+
+### Option C — Test Without a Car (Offline Video Replay)
+After running `pip install -r requirements.txt`:
+```powershell
+python main.py --video race-videos/race_01_sim_white_lap/original.mp4
+```
+
+*(Everything below documents the full engineering design, hardware protocol, simulation layers, and advanced CLI tools.)*
 
 ---
 
@@ -26,7 +51,9 @@ Low-cost consumer WiFi FPV RC cars (~7 cm × 3 cm) ship with **no onboard autono
 
 ## 2. Project Scope
 
-- **Final Real-Car Milestone (`races/race_04_real_mat_2laps/`):** Completed **2 consecutive autonomous laps** on the real large printed play-mat in **58 s total** (**Lap 1: 27 s**, **Lap 2: 31 s**) running `Mat lap drive (auto-color)` locked to `White On Purplish` (`Gain 126 [21%]`, `Boost 6`, `Speed +6`, `Backup 3x`, `Steady On`).
+- **Final Real-Car Milestones:**
+  - **White-Dash Colored Play-Mat ([`race-videos/race_04_real_mat_2laps/`](race-videos/race_04_real_mat_2laps/)):** Completed **2 consecutive autonomous laps** on the real large printed play-mat in **58 s total** (**Lap 1: 27 s**, **Lap 2: 31 s**) running `Mat lap drive (auto-color)` locked to `White On Purplish` (`Gain 126 [21%]`, `Boost 6`, `Speed +6`, `Backup 3x`, `Steady On`).
+  - **Black-Dash White Play-Mat ([`race-videos/Race_05_final/`](race-videos/Race_05_final/)):** Dual-angle final verification (`Overhead_View.mp4` + compressed 61.7 MB `Overlay_view.mp4`) capturing ~60 s of continuous autonomous driving on the real white tabletop mat with black centre dashes and solid black borders (`Black On Light Grey`, `Track 81%`, `Boost 6`, `Speed +8..+12`, `AutoSpd On`, `Line inside`, `Backup off`).
 
 ### In-Scope
 - **Real RC Car Autonomous Driving (`my-car-control-master/modular_driver/`):**
@@ -37,8 +64,8 @@ Low-cost consumer WiFi FPV RC cars (~7 cm × 3 cm) ship with **no onboard autono
   - **Native C# Mode (`M` key):** Self-contained Unity `6000.7.1f1` simulation with `Rigidbody` + 4 `WheelCollider` AWD physics (`RCCarPhysicsController`), `AsyncGPUReadback` native vision/control (`RCCarNativeDriver`), and an in-Unity HUD (`RCCarNativeHud`), plus a prebuilt Windows standalone executable under `the simulation/the simulation build/`.
 - **Headless Python FPV Play-Mat Simulator ([`my-car-control-master/tools/sim_mat_env.py`](my-car-control-master/tools/sim_mat_env.py)):**
   - Deterministic, headless synthetic play-mat renderer (matching Unity's exact 60-marker spline) + Ackermann bicycle kinematic loop driving the exact `modular_driver` perception and `LapController` code for fast automated testing, sweeps, and Task 8 race triplets.
-- **Open-Loop Video Replay & Task 8 Race Recording ([`my-car-control-master/tools/race_recorder.py`](my-car-control-master/tools/race_recorder.py), [`races/`](races/)):**
-  - Replaying recorded real-car footage (`--video`) and capturing strictly synchronized `original.mp4`, `overlay.mp4`, and `commands.csv` race triplets at exact source FPS.
+- **Open-Loop Video Replay & Task 8 Race Recording ([`my-car-control-master/tools/race_recorder.py`](my-car-control-master/tools/race_recorder.py), [`race-videos/`](race-videos/)):**
+  - Replaying recorded footage (`--video`) and capturing strictly synchronized `original.mp4`, `overlay.mp4`, and `commands.csv` race triplets at exact source FPS.
 - **Benchmarking, Testing & Engineering Documentation ([`docs/`](docs/)):**
   - Complete EX4 deliverables covering SRS, simulation review, optimal simulation design, control loop analysis, calibration/benchmarking, testing strategy, races catalog, and final conclusion.
 
@@ -58,7 +85,7 @@ flowchart LR
         RealCar["Real WiFi RC Car\n(RTSP 172.16.11.1 + UDP :23458)"]
         UnitySim["Unity 6 Hybrid Sim\n(MJPEG :23459 + UDP :23458\nOR Native C# WheelColliders)"]
         PySim["Headless Python FPV Sim\n(tools/sim_mat_env.py)"]
-        Replay["Recorded Video\n(videos/raw/*.mp4)"]
+        Replay["Recorded Video\n(--video *.mp4)"]
     end
 
     subgraph Capture["Frame Acquisition & Geometry"]
@@ -80,7 +107,7 @@ flowchart LR
     subgraph Outputs["Actuation & Recording"]
         UdpOut["16-Byte UDP Drive Packet\n(0xCA 0x47 0xD5 ... XOR 0x99)"]
         PhysOut["Sim Physics Step\n(Unity AWD / Python Ackermann)"]
-        HudRec["HUD / Minimap & Race Recorder\n(--record-dir -> races/)"]
+        HudRec["HUD / Minimap & Race Recorder\n(--record-dir -> race-videos/)"]
     end
 
     RealCar --> FrameIn
@@ -143,7 +170,7 @@ ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99
 ### Camera & Track Geometry Constants (`modular_driver/config.py`)
 - **Camera intrinsics:** `WORK_WIDTH = 424 px`, `FOCAL_FRACTION = 0.36`, `HORIZON_FRACTION = 0.57` (online pitch tracking within `[0.48, 0.68]` every `25` frames in steps of `0.025`).
 - **Dimensionless play-mat scale (in camera-height units `ch`):** `NOMINAL_PERIOD = 1.8 ch`, `ROAD_HALF_WIDTH = 3.3 ch`, `LOOKAHEAD = 2.0 * P` (`LOOKAHEAD_CORNER = 2.75 * P`), `HUG_INSIDE = 0.85 * P`, `MAX_RANGE = 5.2 * P`.
-- **Black-dash defaults (`BLACK_VARIANT`):** `auto_speed=True` (`6..8`), `steady_speed=True` (coupled ON whenever `auto_speed` is enabled), `turn_boost=6`, `line_mode="inside"`, `gain=126.0`, solid black border masking.
+- **Black-dash defaults (`BLACK_VARIANT` in [`drive_black.py`](my-car-control-master/modular_driver/drive_black.py)):** `gain=114.0 (19%)`, `turn_boost=6`, `speed_shift=8`, `auto_speed=True` (`8..12`), `steady_speed=True` (coupled ON whenever `auto_speed` is enabled), `line_mode="inside"`, `backup_enabled=False` (`backup_speed=3` if toggled on at runtime), solid black border masking.
 
 ---
 
@@ -156,18 +183,21 @@ The project supports three complementary simulation and verification modes so al
 | **1a. Unity 6 Python Video Bridge (Default)** | `Assets/RCCar/Scripts/` + [`my-car-control-master/tools/run_unity_sim.py`](my-car-control-master/tools/run_unity_sim.py) | Unity `6000.7.1f1`, `Rigidbody` + 4 `WheelCollider` AWD Ackermann physics (`RCCarPhysicsController`), **`Tab`** FPV/Sky camera toggle | `FpvCameraMjpegStreamer` (`http://127.0.0.1:23459/stream.mjpg`) -> unmodified Python `modular_driver` -> 16-byte UDP (`127.0.0.1:23458`, `RCCarUdpReceiver`) | Hardware-in-the-loop style validation of exact Python code in 3D |
 | **1b. Unity 6 Native C# Sim (`M` key)** | `the simulation/mini race car project sim/` (`Assets/Scenes/simScene.unity`) | Same Unity `6000.7.1f1` 4-WheelCollider AWD physics, anti-roll bars & speed-squared downforce | Zero-Python, zero-network `AsyncGPUReadback` -> `RCCarNativeDriver` (`MatColorScanner`, `AdaptiveDashFinder`, `NativeLapController`) + `RCCarNativeHud` | Smooth 3D visual demos, suspension/grip testing, standalone builds |
 | **2. Headless Python Play-Mat FPV Sim** | [`my-car-control-master/tools/sim_mat_env.py`](my-car-control-master/tools/sim_mat_env.py) | Fast Ackermann bicycle model + vectorized `cv2.remap` pinhole play-mat FPV frames (standard & `--dark-dashes`) | Direct in-process `modular_driver` perception (`WhiteDashFinder` / `BlackDashFinder` / `AdaptiveDashFinder`) & `LapController` | Deterministic CI tests, parameter sweeps, fast lap benchmarking |
-| **3. Open-Loop Video Replay & Race Recorder** | [`my-car-control-master/tools/race_recorder.py`](my-car-control-master/tools/race_recorder.py) & `--video` CLI flag | Recorded real-car MP4 (`videos/raw/*.mp4`) | Runs live perception, steering/throttle telemetry, and HUD overlays; exports synchronized MP4/CSV race triplets to [`races/`](races/) | Perception regression checks, Task 8 race catalog generation |
+| **3. Open-Loop Video Replay & Race Recorder** | [`my-car-control-master/tools/race_recorder.py`](my-car-control-master/tools/race_recorder.py) & `--video` CLI flag | Recorded MP4 footage (`race-videos/*/original.mp4` or external `.mp4`) | Runs live perception, steering/throttle telemetry, and HUD overlays; exports synchronized MP4/CSV race triplets to [`race-videos/`](race-videos/) | Perception regression checks, Task 8 race catalog generation |
 
 ---
 
-## 6. Repository Structure & Quickstart Commands
+## 6. Repository Structure & Advanced CLI Commands
 
 ### Repository Layout
 
 ```text
 EX4/
-├── README.md                                  # Project overview, scope, protocol & quickstart (Task 1)
+├── README.md                                  # Quick start, project overview, scope, protocol & reference (Task 1)
+├── requirements.txt                           # Python dependencies (opencv-python, numpy)
 ├── main.py                                    # Main entry point (launches modular_driver/drive_auto.py)
+├── run_car.bat                                # Windows double-click launcher for main.py (auto-uses .venv if present)
+├── run_simulation.bat                         # Portable Windows double-click launcher for the 3D Unity simulator
 ├── docs/                                      # EX4 engineering documentation (Tasks 2–9)
 │   ├── SRS.md
 │   ├── SIMULATION_REVIEW.md
@@ -177,21 +207,17 @@ EX4/
 │   ├── TESTING_STRATEGY.md
 │   ├── RACES_CATALOG.md
 │   └── CONCLUSION.md
-├── races/                                     # Task 8 verified race triplets, benchmark JSON & log audit
+├── race-videos/                               # Task 8 verified race triplets, real-car runs, benchmark JSON & log audit
 │   ├── race_01_sim_white_lap/                 # original.mp4 + overlay.mp4 + commands.csv
 │   ├── race_02_sim_auto_lap/
 │   ├── race_03_sim_black_mat/
-│   ├── race_04_real_mat_2laps/                # Real-car 2-lap milestone: 58 s total — Lap 1: 27 s, Lap 2: 31 s
+│   ├── race_04_real_mat_2laps/                # Real-car 2-lap white-dash milestone (original-with-overlay.mp4 + commands.csv)
+│   ├── Race_05_final/                         # Real-car black-dash final verification (Overhead_View.mp4 + Overlay_view.mp4)
 │   ├── benchmark_results.json
 │   └── historical_logs_audit.csv
-├── videos/
-│   └── raw/                                   # Recorded real-car test footage
-│       ├── 20260629103348.mp4
-│       └── mat_drive_20261225_195054.mp4
 ├── logs/
 │   └── archive/                               # Archived real-car driving CSV telemetry (124 mat_drive runs)
 ├── my-car-control-master/
-│   ├── .venv/                                 # Project Python virtual environment
 │   ├── modular_driver/                        # Real-car & sim dash-following driver package
 │   │   ├── beginner_car_control.py            # 16-byte UDP protocol, CarController & manual drive
 │   │   ├── config.py                          # Shared tuning constants & thresholds
@@ -220,52 +246,57 @@ EX4/
     └── the simulation build/                  # Prebuilt Windows standalone Unity simulator (.exe)
 ```
 
-### Quickstart Commands (Windows PowerShell)
+### Advanced CLI Commands (Windows PowerShell)
 
-All Python commands below use the workspace virtual environment `my-car-control-master/.venv/Scripts/python.exe` from the repository root (`EX4/`).
+First install dependencies once from the repository root (`EX4/`):
+```powershell
+# Optional: create and activate a virtual environment first
+# python -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
 #### 1. Autonomous Dash-Following (Real Car over WiFi)
 Connect your PC to the RC car's WiFi network (`172.16.11.1`), then run:
 ```powershell
 # Recommended default: root entry point (forwards all flags to modular_driver/drive_auto.py)
-.\my-car-control-master\.venv\Scripts\python.exe .\main.py
+python main.py
 
 # Or invoke individual driver modules directly
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_auto.py
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_white.py
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\drive_black.py
+python my-car-control-master/modular_driver/drive_auto.py
+python my-car-control-master/modular_driver/drive_white.py
+python my-car-control-master/modular_driver/drive_black.py
 ```
 
 #### 2. Offline Video Replay (No Car Required)
 ```powershell
-.\my-car-control-master\.venv\Scripts\python.exe .\main.py --video .\videos\raw\20260629103348.mp4
+python main.py --video race-videos/race_01_sim_white_lap/original.mp4
 ```
 
 #### 3. Manual RC Car Control (Baseline Protocol Check)
 ```powershell
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\modular_driver\beginner_car_control.py
+python my-car-control-master/modular_driver/beginner_car_control.py
 ```
 
 #### 4. Unity 6 Hybrid Simulation
-- **Standalone Build or Unity Editor:** Run `the simulation\the simulation build\mini race car project sim.exe` (or open `the simulation/mini race car project sim/` in Unity `6000.7.1f1`, load `Assets/Scenes/simScene.unity`, and press **Play**). Press **`Tab`** to switch between FPV and Sky Overview cameras, **`M`** to toggle `PythonVideoBridge` / `NativeCSharp`, **`H`** for the HUD panel, and **`R`** to reset.
+- **Standalone Build or Unity Editor:** Double-click [`run_simulation.bat`](run_simulation.bat) (or run `the simulation\the simulation build\mini race car project sim.exe`, or open `the simulation/mini race car project sim/` in Unity `6000.7.1f1`, load `Assets/Scenes/simScene.unity`, and press **Play**). Press **`Tab`** to switch between FPV and Sky Overview cameras, **`M`** to toggle `PythonVideoBridge` / `NativeCSharp`, **`H`** for the HUD panel, and **`R`** to reset.
 - **Python Video Bridge Mode:** With Unity running in `PythonVideoBridge` mode (default), connect the Python driver:
 ```powershell
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\tools\run_unity_sim.py --mode auto
+python my-car-control-master/tools/run_unity_sim.py --mode auto
 ```
 
 #### 5. Headless Python Play-Mat FPV Simulator, Race Recorder, Benchmark & Tests
 ```powershell
 # Headless closed-loop play-mat race with Task 8 triplet output
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\tools\sim_mat_env.py --mode auto --frames 500 --record-dir .\races\race_custom_sim
+python my-car-control-master/tools/sim_mat_env.py --mode auto --frames 500 --record-dir race-videos/race_custom_sim
 
 # Open-loop video replay triplet recorder & verifier
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\tools\race_recorder.py --video .\videos\raw\mat_drive_20261225_195054.mp4 --mode auto --record-dir .\races\race_custom_video
+python my-car-control-master/tools/race_recorder.py --video race-videos/race_01_sim_white_lap/original.mp4 --mode auto --record-dir race-videos/race_custom_video
 
-# Run automated real + simulation benchmark and closed-loop parameter sweep
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\tools\benchmark.py --sweep --sweep-target sim --output .\races\benchmark_results.json
+# Run automated simulation benchmark and closed-loop parameter sweep
+python my-car-control-master/tools/benchmark.py --sweep --sweep-target sim --output race-videos/benchmark_results.json
 
-# Run full automated test suite + strict Task 8 race triplet audit
-.\my-car-control-master\.venv\Scripts\python.exe .\my-car-control-master\tests\test_race_pipeline.py --strict --check-races .\races
+# Run full automated test suite + strict Task 8 race triplet audit (on a 3-file triplet folder)
+python my-car-control-master/tests/test_race_pipeline.py --strict --check-races race-videos/race_01_sim_white_lap
 ```
 
 ---
@@ -281,5 +312,5 @@ Connect your PC to the RC car's WiFi network (`172.16.11.1`), then run:
 | Task 5 | [`docs/CONTROL_LOOP.md`](docs/CONTROL_LOOP.md) | Perception geometry, dash chaining, `LapController` FSM, PD damping, auto-speed & safety heartbeat |
 | Task 6 | [`docs/TRAINING_AND_BENCHMARK.md`](docs/TRAINING_AND_BENCHMARK.md) | Classical calibration, CIE Lab auto-scan, offline parameter sweeps & quantitative driving benchmarks |
 | Task 7 | [`docs/TESTING_STRATEGY.md`](docs/TESTING_STRATEGY.md) | Unit, triplet integration, simulation-in-the-loop, and physical hardware verification strategy |
-| Task 8 | [`docs/RACES_CATALOG.md`](docs/RACES_CATALOG.md) & [`races/`](races/) | Catalog of verified autonomous race triplets and historical real-car telemetry audit |
+| Task 8 | [`docs/RACES_CATALOG.md`](docs/RACES_CATALOG.md) & [`race-videos/`](race-videos/) | Catalog of verified autonomous race triplets, real-car runs, and historical real-car telemetry audit |
 | Task 9 | [`docs/CONCLUSION.md`](docs/CONCLUSION.md) | Synthesis of results, lessons learned, limitations, and future work |

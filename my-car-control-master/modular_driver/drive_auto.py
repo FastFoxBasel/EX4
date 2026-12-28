@@ -4,7 +4,7 @@ Run directly::
 
     python modular_driver/drive_auto.py
     python modular_driver/drive_auto.py --gpu
-    python modular_driver/drive_auto.py --video video/20260629103348.mp4
+    python modular_driver/drive_auto.py --video ../race-videos/race_01_sim_white_lap/original.mp4
 
 Or as a module::
 

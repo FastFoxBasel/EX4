@@ -13,7 +13,7 @@ flowchart LR
     subgraph Sources ["Video Sources"]
         RTSP["Real Car RTSP<br/>rtsp://172.16.11.1/live/ch00_1"]
         UNITY["Unity Hybrid Bridge<br/>HTTP MJPEG :23459"]
-        MP4["Offline Video / Headless Sim<br/>videos/raw/*.mp4 / cv2.remap FPV"]
+        MP4["Offline Video / Headless Sim<br/>--video *.mp4 / cv2.remap FPV"]
     end
 
     subgraph Capture ["Frame Capture & Prep"]
@@ -204,7 +204,7 @@ $$s_{\text{straight}} = \min\!\left(s_{\kappa},\; s_{\text{turn}},\; s_{\text{st
 
 - **Straightness**: Linearly maps $|\kappa| \in [0.06, 0.26]$, $|\theta_{\text{ahead}}| \in [6^\circ, 30^\circ]$, and steering deflection fraction $\in [0.15, 0.80]$ to $[0, 1]$.
 - **Sightline Runway**: Linearly maps farthest chained dash $Z_{\max} \in [2.0 P, 3.8 P]$ and chain length $n \in [2, 4.5]$ to $[0, 1]$ (capped at `0.5` if `contrast < 1.9`, and `0.0` if `path_blocked` or `tight`).
-- **Asymmetric Filtering**: Ramps speed up crisply (`AUTO_SPEED_RISE = 0.25`) on open straights and brakes rapidly (`AUTO_SPEED_FALL = 0.60`) approaching corners or path ends, interpolating throttle between `[THROTTLE_STRAIGHT + auto_speed_min, THROTTLE_STRAIGHT + auto_speed_max]` (default shift bounds `+6..+8`, i.e., throttle `150..152`, plus `TURN_BOOST = 6` clipped to `max_thr`).
+- **Asymmetric Filtering**: Ramps speed up crisply (`AUTO_SPEED_RISE = 0.25`) on open straights and brakes rapidly (`AUTO_SPEED_FALL = 0.60`) approaching corners or path ends, interpolating throttle between `[THROTTLE_STRAIGHT + auto_speed_min, THROTTLE_STRAIGHT + auto_speed_max]` (global `config.py` defaults `+6..+8`, i.e., throttle `150..152`; `BLACK_VARIANT` in [`drive_black.py`](../my-car-control-master/modular_driver/drive_black.py) defaults to `+8..+12`, i.e., throttle `152..156`, with `gain = 19%`, `line_mode = "inside"`, and `backup_enabled = False`, plus `TURN_BOOST = 6` clipped to `max_thr`).
 
 ---
 
@@ -244,14 +244,14 @@ $$\text{fps}(\texttt{original.mp4}) = \text{fps}(\texttt{overlay.mp4}) = \text{f
 ```powershell
 # Record a verified 60-frame race triplet in auto-color mode
 my-car-control-master\.venv\Scripts\python.exe my-car-control-master\tools\race_recorder.py `
-    --video videos\raw\mat_drive_20261225_195054.mp4 `
+    --video race-videos\race_01_sim_white_lap\original.mp4 `
     --mode auto `
-    --record-dir races\example_race `
+    --record-dir race-videos\example_race `
     --max-frames 60
 
 # Verify any existing race triplet folder (from race_recorder, sim_mat_env, or live --record-dir)
 my-car-control-master\.venv\Scripts\python.exe my-car-control-master\tools\race_recorder.py `
-    --verify races\example_race --json
+    --verify race-videos\example_race --json
 ```
 
 **Python API**:

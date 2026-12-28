@@ -100,7 +100,7 @@ flowchart LR
 # Launch Python control loop against Unity Play Mode (PythonVideoBridge)
 & "my-car-control-master\.venv\Scripts\python.exe" `
   "my-car-control-master\tools\run_unity_sim.py" `
-  --mode auto --record-dir races\unity_live_run --max-frames 500
+  --mode auto --record-dir race-videos\unity_live_run --max-frames 500
 ```
 
 ---
@@ -177,15 +177,15 @@ All five simulator configurations were verified end-to-end against unmodified `m
 ```powershell
 # 1. Headless closed-loop race (white dashes) + Task 8 triplet + overhead sky video
 & "my-car-control-master\.venv\Scripts\python.exe" "my-car-control-master\tools\sim_mat_env.py" `
-  --mode white --frames 500 --record-dir races\race_01_sim_white_lap --sky-video
+  --mode white --frames 500 --record-dir race-videos\race_01_sim_white_lap --sky-video
 
 # 2. Headless closed-loop auto-color scan + drive
 & "my-car-control-master\.venv\Scripts\python.exe" "my-car-control-master\tools\sim_mat_env.py" `
-  --mode auto --frames 500 --record-dir races\race_02_sim_auto_lap --sky-video
+  --mode auto --frames 500 --record-dir race-videos\race_02_sim_auto_lap --sky-video
 
 # 3. Headless closed-loop dark-dash mat test (black dashes on bright mat)
 & "my-car-control-master\.venv\Scripts\python.exe" "my-car-control-master\tools\sim_mat_env.py" `
-  --mode auto --dark-dashes --frames 400 --record-dir races\race_03_sim_black_mat --sky-video
+  --mode auto --dark-dashes --frames 400 --record-dir race-videos\race_03_sim_black_mat --sky-video
 ```
 
 See also [SIMULATION_REVIEW.md](SIMULATION_REVIEW.md) for platform comparisons and [CONTROL_LOOP.md](CONTROL_LOOP.md) for perception and control internals.
